@@ -88,6 +88,9 @@ class EntryPlan:
         anime_parts: MAL entries of an anime.
         flags: Anything lossy that happened: ``import_dated``, ``bad_date``,
             ``note_cut`` or ``bad_episode_row``.
+
+    Later steps that key anything by plan (the resolve map, the report) must use
+    ``ref``, never ``str(key)``: title keys of different kinds share one string.
     """
 
     key: Key
@@ -101,6 +104,17 @@ class EntryPlan:
     season_marks: list[SeasonMark] = field(default_factory=list)
     anime_parts: list[AnimePart] = field(default_factory=list)
     flags: set[str] = field(default_factory=set)
+
+    @property
+    def ref(self) -> str:
+        """Identity of the plan that is unique within a file and stable.
+
+        ``str(key)`` for a plan with a provider id (``tmdb_movie:603``); otherwise
+        the kind and title behind a ``title/`` prefix, which no provider key has.
+        """
+        if self.key.provider:
+            return str(self.key)
+        return f'title/{self.kind}:{self.key.external_id}'
 
 
 def _key_of(row: Row, kind: str) -> Key:
@@ -137,6 +151,8 @@ def _plan_movie(plan: EntryPlan, rows: list[Row]) -> None:
     """Fill the viewings of a movie: each dated row is one."""
     for row in rows:
         if row.end is not None:
+            # A date and a datetime on the same day differ on purpose: they are
+            # different moments (a day without a time vs an exact time).
             _append_new(plan.movie_viewings, row.end)
     if plan.movie_viewings or plan.status != LibraryEntry.Status.COMPLETED:
         return

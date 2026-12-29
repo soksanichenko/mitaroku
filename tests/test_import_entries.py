@@ -329,3 +329,42 @@ def test_order_of_first_appearance():
         row(media_id='1', media_type='episode', season_number='1', episode_number='1'),
     )
     assert [str(p.key) for p in result] == ['tmdb_movie:3', 'tmdb_tv:1', 'mal:2']
+
+
+def test_title_keyed_movie_and_show_have_different_refs():
+    movie, show = plans(
+        row(media_type='movie', title='The Title'),
+        row(media_type='tv', title='The Title'),
+    )
+    assert movie.key == show.key == Key('', 'The Title')
+    assert movie.ref != show.ref
+
+
+def test_refs_are_unique_and_stable():
+    rows = (
+        row(media_id='603', media_type='movie', title='The Matrix'),
+        row(media_id='603', media_type='tv', title='The Matrix'),
+        row(media_type='movie', title='The Title'),
+        row(source='mal', media_type='anime', title='The Title'),
+    )
+    first = [p.ref for p in plans(*rows)]
+    assert len(set(first)) == 4
+    assert first == [p.ref for p in plans(*rows)]
+
+
+def test_id_based_ref_is_the_key_string():
+    [plan] = plans(row(media_id='603', media_type='movie'))
+    assert plan.ref == 'tmdb_movie:603'
+
+
+def test_planned_movie_with_an_end_date_still_has_a_viewing():
+    [plan] = plans(
+        row(
+            media_id='1',
+            media_type='movie',
+            status='Planning',
+            end_date='2023-04-06T20:00:00Z',
+        )
+    )
+    assert plan.status == 'planned'
+    assert plan.movie_viewings == [at(6)]
