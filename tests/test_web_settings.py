@@ -53,9 +53,8 @@ def test_settings_shows_the_account_and_language_sections(
     assert 'kira@example.com' in html
     assert 'Signed in through the portal' in html
     assert 'Local account' not in html
-    # The data section comes with a later plan; nothing is reserved for it now.
     assert 'aria-labelledby="set-notifications"' in html
-    assert 'Your data' not in html
+    assert 'aria-labelledby="set-data"' in html
 
 
 def test_the_language_selects_are_built_from_the_project_languages(

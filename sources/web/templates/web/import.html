@@ -1,0 +1,60 @@
+{% extends 'web/base.html' %}{% load i18n tz %}
+{% block title %}{% trans 'Import' %}{% endblock %}
+{% block content %}
+{% comment %}
+The Import page (web.views.data). A plain multipart form: a normal POST, then a redirect back
+here, so it works without JavaScript. The newest import is drawn with its report and polls
+itself (_import_job.html) while it runs; older ones of the last 7 days are one line each.
+{% endcomment %}
+<div class="mt-settings">
+  <div class="mt-set-head">
+    <p class="mt-set-note"><a href="{% url 'settings' %}">{% trans 'Back to settings' %}</a></p>
+    <h1 class="mt-page-title">{% trans 'Import' %}</h1>
+  </div>
+
+  <section class="mt-set-section" aria-labelledby="imp-upload">
+    <h2 id="imp-upload" class="mt-set-title">{% trans 'Yamtrack' %}</h2>
+    <form class="mt-set-body" method="post" action="{% url 'import_start' %}" enctype="multipart/form-data" novalidate>
+      {% csrf_token %}
+      <p class="mt-set-note">{% blocktrans trimmed %}Upload the CSV file exported from Yamtrack. Movies, TV shows and anime are imported; other kinds are skipped and listed in the report.{% endblocktrans %}</p>
+      {% if error %}<p id="import_error" class="mt-set-error" role="alert">{{ error }}</p>{% endif %}
+      <div class="field mt-set-field">
+        <label for="import_file">{% trans 'CSV file' %}</label>
+        <input type="file" id="import_file" name="file" class="input mt-touch" accept=".csv,text/csv" required
+               aria-describedby="import_file_help{% if error %} import_error{% endif %}"{% if error %} aria-invalid="true"{% endif %}>
+        <span id="import_file_help" class="mt-set-help">{% blocktrans trimmed %}Up to {{ max_mb }} MB.{% endblocktrans %}</span>
+      </div>
+      <label class="mt-set-check mt-touch">
+        <input type="checkbox" name="overwrite" value="on" aria-describedby="import_overwrite_help">
+        <span>{% trans 'Let the file replace what I already have' %}</span>
+      </label>
+      <span id="import_overwrite_help" class="mt-set-help">{% trans 'Off: titles that are already in your library keep their status, score and note.' %}</span>
+      <div class="mt-set-actions">
+        <button type="submit" class="btn btn-primary mt-touch">{% trans 'Start import' %}</button>
+      </div>
+    </form>
+  </section>
+
+  {% if latest %}
+  <section class="mt-set-section" aria-labelledby="imp-latest">
+    <h2 id="imp-latest" class="mt-set-title">{% trans 'Latest import' %}</h2>
+    <div class="mt-set-body">
+      {% include 'web/_import_job.html' with item=latest %}
+    </div>
+  </section>
+  {% endif %}
+
+  {% if past %}
+  <section class="mt-set-section" aria-labelledby="imp-past">
+    <h2 id="imp-past" class="mt-set-title">{% trans 'Earlier imports' %}</h2>
+    <ul class="mt-set-body mt-imp-items">
+      {% timezone user.profile.timezone %}
+      {% for item in past %}
+      <li class="mt-imp-past">{{ item.job.created_at|date:'DATETIME_FORMAT' }} — {{ item.state_label }}{% if item.job.state == 'done' %}, {% blocktrans trimmed with added=item.job.counts.entries_added|default:0 %}{{ added }} added{% endblocktrans %}{% endif %}</li>
+      {% endfor %}
+      {% endtimezone %}
+    </ul>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}
