@@ -27,6 +27,7 @@ INSTALLED_APPS = [
     'accounts',
     'tracking',
     'notifications',
+    'imports',
     'catalog',
     'providers',
     'web',
