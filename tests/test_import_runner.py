@@ -441,7 +441,7 @@ def test_cleanup_closes_stale_jobs_and_expires_old_ones(alice, bob):
     old_failed = ImportJob.objects.create(user=bob, state='failed')
     for job, created in ((stale, limits.STALE_AFTER), (queued, limits.STALE_AFTER)):
         ImportJob.objects.for_user(job.user).filter(pk=job.pk).update(
-            created_at=now - created - timedelta(minutes=1)
+            touched_at=now - created - timedelta(minutes=1)
         )
     for job, age in (
         (old_done, limits.RETENTION),
@@ -622,3 +622,84 @@ def test_the_task_returns_stopped_and_failed(
         'unavailable',
         None,
     )
+
+
+def test_unknown_ids_do_not_trip_the_breaker(
+    alice, fake_clients, capture_on_commit, monkeypatch
+):
+    monkeypatch.setattr(limits, 'MAX_CONSECUTIVE_FAILURES', 2)
+    # TMDB answers "no such id" for the first three: the provider is not down.
+    data = csv_bytes(
+        row(media_id='901', media_type='movie', title='Dead one'),
+        row(media_id='902', media_type='movie', title='Dead two'),
+        row(media_id='903', media_type='tv', title='Dead three'),
+        row(media_id='603', media_type='movie', title='The Matrix', status='Completed'),
+    )
+
+    job = run(alice, data, capture_on_commit)
+
+    assert (job.state, job.stop_reason) == ('done', '')
+    assert library(alice) == {'The Matrix (original)': ('completed', 0, 0)}
+    assert job.report['lists']['unmatched'] == [
+        {'name': 'Dead one', 'reason': 'unmatched'},
+        {'name': 'Dead two', 'reason': 'unmatched'},
+        {'name': 'Dead three', 'reason': 'unmatched'},
+    ]
+    assert 'failed' not in job.report['lists']
+    assert Title.objects.count() == 1
+
+
+def test_a_dead_job_does_not_block_the_next_import(
+    alice, fake_clients, file_bytes, capture_on_commit
+):
+    dead = ImportJob.objects.create(user=alice, state='running', payload=b'x')
+    ImportJob.objects.for_user(alice).filter(pk=dead.pk).update(
+        touched_at=timezone.now() - timedelta(hours=3)
+    )
+
+    with capture_on_commit():
+        job = start_import(alice, file_bytes, overwrite=False)
+
+    closed = ImportJob.objects.for_user(alice).get(pk=dead.pk)
+    assert (closed.state, closed.stop_reason, closed.payload) == (
+        'failed',
+        'stale',
+        None,
+    )
+    assert closed.finished_at is not None
+    assert ImportJob.objects.for_user(alice).get(pk=job.pk).state == 'done'
+
+
+def test_a_job_touched_recently_still_blocks(alice, fake_clients, file_bytes):
+    busy = ImportJob.objects.create(user=alice, state='queued', payload=b'x')
+    ImportJob.objects.for_user(alice).filter(pk=busy.pk).update(
+        touched_at=timezone.now() - timedelta(hours=1)
+    )
+
+    with pytest.raises(ImportBusy):
+        start_import(alice, file_bytes, overwrite=False)
+    kept = ImportJob.objects.for_user(alice).get(pk=busy.pk)
+    assert (kept.state, bytes(kept.payload)) == ('queued', b'x')
+
+
+def test_a_long_import_whose_chunks_keep_arriving_is_never_stale(
+    alice, bob, fake_clients, file_bytes, monkeypatch
+):
+    monkeypatch.setattr(limits, 'CHUNK_TITLES', 1)
+    job = ImportJob.objects.create(user=alice, payload=file_bytes, total=3)
+    old = timezone.now() - timedelta(hours=1)
+    # Created long ago, but the last chunk saved it a moment ago.
+    ImportJob.objects.for_user(alice).filter(pk=job.pk).update(
+        created_at=timezone.now() - timedelta(hours=5), touched_at=old
+    )
+    job = ImportJob.objects.for_user(alice).get(pk=job.pk)
+
+    run_chunk(job, timezone.now())
+
+    stored = ImportJob.objects.for_user(alice).get(pk=job.pk)
+    assert stored.touched_at > old + timedelta(minutes=30)
+    ImportJob.objects.for_user(alice).filter(pk=job.pk).update(
+        touched_at=timezone.now() - timedelta(minutes=5)
+    )
+    assert cleanup_imports.call_local() == 0
+    assert ImportJob.objects.for_user(alice).get(pk=job.pk).state == 'running'

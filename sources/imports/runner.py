@@ -109,6 +109,8 @@ def start_import(
     with transaction.atomic():
         # Two uploads at once must not both pass the checks below.
         User.objects.select_for_update().filter(pk=user.pk).first()
+        # A lost job must not block the user until the next cleanup.
+        expire_stale(user, timezone.now())
         jobs = ImportJob.objects.for_user(user)
         if jobs.filter(state__in=ACTIVE).exists():
             raise ImportBusy('An import is already in progress')
@@ -127,6 +129,31 @@ def start_import(
         transaction.on_commit(lambda: _enqueue(job))
     logger.info('Queued import job %s: %s entries', job.pk, len(plans))
     return job
+
+
+def expire_stale(user: User, now: datetime) -> int:
+    """Fail the user's queued or running jobs that nobody has touched lately.
+
+    A job is stale when no chunk saved it for ``limits.STALE_AFTER``: its worker
+    died or the queue lost it. Its uploaded bytes are dropped.
+
+    Args:
+        user: The owner of the jobs.
+        now: The current moment.
+
+    Returns:
+        How many jobs were closed.
+    """
+    return (
+        ImportJob.objects.for_user(user)
+        .filter(state__in=ACTIVE, touched_at__lt=now - limits.STALE_AFTER)
+        .update(
+            state=ImportJob.State.FAILED,
+            stop_reason='stale',
+            payload=None,
+            finished_at=now,
+        )
+    )
 
 
 def _enqueue(job: ImportJob) -> None:
@@ -172,6 +199,8 @@ def _persist(job: ImportJob, fields: list[str]) -> bool:
         written then, so a closed job is never brought back.
     """
     values = {name: getattr(job, name) for name in fields}
+    # Every save shows the job is alive, which is what keeps it from going stale.
+    values['touched_at'] = job.touched_at = timezone.now()
     changed = (
         ImportJob.objects.for_user(job.user)
         .filter(pk=job.pk, state__in=ACTIVE)

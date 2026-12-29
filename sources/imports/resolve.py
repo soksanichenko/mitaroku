@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from catalog.models import ExternalId
 from catalog.sync import get_or_create_title, sync_title
 from catalog.sync.common import Clients
-from providers.http import ProviderError
+from providers.http import NotFound, ProviderError
 from providers.models import AnimeMapping
 from providers.search import search
 from providers.types import SearchHit
@@ -118,6 +118,13 @@ def _resolve_hit(hit: SearchHit, clients: Clients) -> Resolution:
     try:
         title, created = get_or_create_title(hit, clients)
         sync_title(title, clients)
+    except NotFound as error:
+        # The provider answered: the id does not exist. A later run gets the same
+        # answer, so this is not the provider failing.
+        logger.warning('Resolving %s:%s: %s', hit.provider, hit.external_id, error)
+        if created:
+            discard_placeholder(title, hit.provider, hit.external_id)
+        return Resolution(None, 'unmatched')
     except ProviderError as error:
         logger.warning(
             'Resolving %s:%s failed: %s', hit.provider, hit.external_id, error

@@ -17,7 +17,7 @@ from catalog.sync.common import (
 )
 from catalog.vocab import genres_from_tmdb
 from django.db import transaction
-from providers.http import ProviderError
+from providers.http import NotFound, ProviderError
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +47,7 @@ def sync_movie(title: Title, clients: Clients, now: datetime) -> None:
         raise ProviderError(f'Title {title.pk} has no TMDB movie id')
     movie = require_tmdb(clients).movie(int(link.external_id))
     if movie is None:
-        raise ProviderError(f'TMDB does not know movie {link.external_id}')
+        raise NotFound(f'TMDB does not know movie {link.external_id}')
     with transaction.atomic():
         title.original_title = (
             movie.original_title or movie.title or title.original_title

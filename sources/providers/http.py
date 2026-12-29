@@ -29,6 +29,14 @@ class ProviderError(Exception):
     """A provider request failed and no stale copy was available."""
 
 
+class NotFound(ProviderError):
+    """The provider answered, and does not know the id it was asked for.
+
+    Unlike a plain ``ProviderError`` this says nothing about the provider being
+    down: asking again later gives the same answer.
+    """
+
+
 def parse_retry_after(value: str | None, now: datetime | None = None) -> float | None:
     """Parse a ``Retry-After`` header into seconds to wait.
 

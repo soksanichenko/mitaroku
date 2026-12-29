@@ -95,35 +95,30 @@ def run_import_task(job_id: int) -> str:
     return 'more'
 
 
-@db_periodic_task(crontab(hour='4', minute='20'))
+@db_periodic_task(crontab(minute='20'))
 def cleanup_imports() -> int:
     """Close lost jobs and delete old finished ones.
 
-    A job that is still queued or running ``STALE_AFTER`` after it was created
+    Runs hourly, so the uploaded bytes of a lost job do not stay long. A job
+    that is queued or running and that no chunk has saved for ``STALE_AFTER``
     belongs to a worker that died or a queue that lost it: it fails with
-    ``stale`` and its uploaded bytes are dropped. A finished job older than
-    ``RETENTION`` is deleted. Jobs are reached through their owners.
+    ``stale`` and its uploaded bytes are dropped (a long import whose chunks
+    keep arriving is never closed). A finished job older than ``RETENTION`` is
+    deleted. Jobs are reached through their owners.
 
     Returns:
         How many jobs were closed or deleted.
     """
+    from .runner import expire_stale
+
     now = timezone.now()
     touched = 0
-    stale_before = now - limits.STALE_AFTER
     stale = User.objects.filter(
-        import_jobs__state__in=ACTIVE, import_jobs__created_at__lt=stale_before
+        import_jobs__state__in=ACTIVE,
+        import_jobs__touched_at__lt=now - limits.STALE_AFTER,
     ).distinct()
     for user in stale:
-        touched += (
-            ImportJob.objects.for_user(user)
-            .filter(state__in=ACTIVE, created_at__lt=stale_before)
-            .update(
-                state=ImportJob.State.FAILED,
-                stop_reason='stale',
-                payload=None,
-                finished_at=now,
-            )
-        )
+        touched += expire_stale(user, now)
     expired_before = now - limits.RETENTION
     old = User.objects.filter(
         import_jobs__state__in=FINISHED, import_jobs__finished_at__lt=expired_before

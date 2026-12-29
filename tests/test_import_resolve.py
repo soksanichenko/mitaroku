@@ -100,10 +100,22 @@ def test_mal_id_not_in_the_bridge_is_unmatched(fake_clients):
     assert not Title.objects.exists()
 
 
-def test_unknown_tmdb_id_is_a_provider_reason_and_leaves_no_placeholder(fake_clients):
-    result = resolve(plan('tmdb_movie', '999'), fake_clients, 'en')
+def test_unknown_tmdb_id_is_unmatched_and_leaves_no_placeholder(fake_clients):
+    # The provider answered "no such id": that is not the provider failing.
+    movie = resolve(plan('tmdb_movie', '999'), fake_clients, 'en')
+    show = resolve(plan('tmdb_tv', '999', 'tv'), fake_clients, 'en')
 
-    assert result == Resolution(None, 'provider')
+    assert movie == Resolution(None, 'unmatched')
+    assert show == Resolution(None, 'unmatched')
+    assert Title.objects.count() == 0
+
+
+def test_unknown_anilist_entry_is_unmatched_and_leaves_no_placeholder(fake_clients):
+    AnimeMapping.objects.create(anilist_id=999, mal_id=1999)
+
+    result = resolve(plan('mal', '1999', 'anime'), fake_clients, 'en')
+
+    assert result == Resolution(None, 'unmatched')
     assert Title.objects.count() == 0
 
 

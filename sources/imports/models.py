@@ -6,6 +6,7 @@ not registered in the admin: it is user data.
 
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 from tracking.models import UserScopedManager
 
 
@@ -17,7 +18,8 @@ class ImportJob(models.Model):
     the library entries and watch events (``write`` phase). ``cursor`` is the
     position inside the current phase and ``total`` the number of entry plans.
     ``payload`` holds the uploaded bytes and is cleared when the job ends.
-    ``stop_reason`` explains a ``stopped`` or ``failed`` job.
+    ``stop_reason`` explains a ``stopped`` or ``failed`` job. ``touched_at`` is the
+    last moment a chunk saved progress: a job that nobody touches is lost.
     """
 
     class Format(models.TextChoices):
@@ -51,6 +53,7 @@ class ImportJob(models.Model):
     report = models.JSONField(default=dict)
     stop_reason = models.CharField(max_length=24, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+    touched_at = models.DateTimeField(default=timezone.now)
     started_at = models.DateTimeField(null=True)
     finished_at = models.DateTimeField(null=True)
 
