@@ -263,6 +263,7 @@ def test_settings_page_links_to_import_and_export(client, portal_headers, alice)
     html = client.get('/settings/', **portal_headers).content.decode()
     assert 'aria-labelledby="set-data"' in html
     assert 'href="/settings/import/"' in html
+    assert 'href="/settings/export/"' in html
     assert 'later plan' not in html
 
 

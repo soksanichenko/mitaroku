@@ -1,14 +1,26 @@
-"""The Import page of the settings: upload a file, follow the job, read its report."""
+"""The Import and Export pages of the settings.
+
+Import: upload a file, follow the job, read its report. Export: download the
+library as a JSON backup or a Yamtrack CSV.
+"""
 
 from dataclasses import dataclass, field
 
-from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
+from django.http import (
+    HttpRequest,
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseRedirect,
+    StreamingHttpResponse,
+)
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_GET, require_POST
+from exports import LOSSES, backup
+from exports import yamtrack as yamtrack_export
 from imports import limits, report
 from imports.models import ImportJob
 from imports.runner import (
@@ -19,6 +31,7 @@ from imports.runner import (
     start_import,
 )
 from imports.yamtrack import FormatError
+from notifications.moments import user_zone
 
 # What the lists of the report are called and why their entries are there.
 BUCKET_TEXTS = {
@@ -303,5 +316,69 @@ def import_job(request: HttpRequest, pk: int) -> HttpResponse:
         ImportJob.objects.for_user(request.user).defer('payload', 'resolved'), pk=pk
     )
     response = render(request, 'web/_import_job.html', {'item': job_view(job)})
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
+# The formats of the Export page: key, name, what it is for.
+EXPORT_FORMATS = (
+    (
+        'json',
+        _('JSON backup'),
+        _('Your whole library in one file, to keep as a backup.'),
+    ),
+    (
+        'yamtrack',
+        _('Yamtrack CSV'),
+        _('Your library as a Yamtrack file, to move it to Yamtrack.'),
+    ),
+)
+
+
+@require_GET
+def export_page(request: HttpRequest) -> HttpResponse:
+    """Show the two export formats, what each one loses and a download button.
+
+    Args:
+        request: The GET request.
+
+    Returns:
+        The page. It shows no data of the user.
+    """
+    formats = [
+        {'key': key, 'name': name, 'text': text, 'losses': LOSSES[key]}
+        for key, name, text in EXPORT_FORMATS
+    ]
+    return render(request, 'web/export.html', {'formats': formats})
+
+
+@require_GET
+def export_download(request: HttpRequest) -> HttpResponse:
+    """Download the library of the user in the format of ``?format=``.
+
+    Args:
+        request: The GET request; ``format`` is ``json`` or ``yamtrack``.
+
+    Returns:
+        The file as an attachment named after the day in the user's zone and
+        never cached. The CSV is streamed. An unknown format is a 400.
+    """
+    now = timezone.now()
+    day = now.astimezone(user_zone(request.user.profile.timezone)).date()
+    fmt = request.GET.get('format')
+    if fmt == 'json':
+        response = HttpResponse(
+            backup.dumps(request.user, now), content_type='application/json'
+        )
+        name = f'mitaroku-backup-{day}.json'
+    elif fmt == 'yamtrack':
+        response = StreamingHttpResponse(
+            yamtrack_export.lines(request.user, now),
+            content_type='text/csv; charset=utf-8',
+        )
+        name = f'mitaroku-yamtrack-{day}.csv'
+    else:
+        return HttpResponseBadRequest('Unknown format.')
+    response['Content-Disposition'] = f'attachment; filename="{name}"'
     response['Cache-Control'] = 'no-store'
     return response

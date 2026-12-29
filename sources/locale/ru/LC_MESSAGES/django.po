@@ -1467,6 +1467,51 @@ msgstr[0] "и ещё %(count)s не показано"
 msgstr[1] "и ещё %(count)s не показано"
 msgstr[2] "и ещё %(count)s не показано"
 
+msgid "Export"
+msgstr "Экспорт"
+
+msgid "Download your library as a backup or for another tracker."
+msgstr "Скачайте библиотеку как резервную копию или для другого трекера."
+
+msgid "JSON backup"
+msgstr "Резервная копия JSON"
+
+msgid "Your whole library in one file, to keep as a backup."
+msgstr "Вся библиотека в одном файле — для резервной копии."
+
+msgid "Yamtrack CSV"
+msgstr "CSV для Yamtrack"
+
+msgid "Your library as a Yamtrack file, to move it to Yamtrack."
+msgstr "Библиотека в формате Yamtrack — для переноса в Yamtrack."
+
+msgid "What this file leaves out:"
+msgstr "Чего в этом файле нет:"
+
+msgid "Download"
+msgstr "Скачать"
+
+msgid "Nothing from your library is lost."
+msgstr "Из вашей библиотеки ничего не теряется."
+
+msgid "Other trackers cannot read this file."
+msgstr "Другие трекеры не смогут прочитать этот файл."
+
+msgid "It holds no catalog data (posters, descriptions, episode lists)."
+msgstr "В нём нет данных каталога (постеров, описаний, списков серий)."
+
+msgid "Anime franchises are not grouped: every season is a separate title."
+msgstr "Франшизы аниме не сгруппированы: каждый сезон — отдельный тайтл."
+
+msgid "Anime keep only the number of watched episodes, not their dates."
+msgstr "У аниме сохраняется только число просмотренных серий, без их дат."
+
+msgid "Anime seasons with no MAL id are not exported."
+msgstr "Сезоны аниме без MAL id не экспортируются."
+
+msgid "Viewings of episodes that have not aired yet are left out."
+msgstr "Просмотры серий, которые ещё не вышли, не попадают в файл."
+
 #~ msgid "D, M j"
 #~ msgstr "D, j E"
 
