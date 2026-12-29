@@ -173,8 +173,8 @@ def test_tv_episode_rows_and_title_record():
     assert plan.score == 8
     assert plan.note == 'slow start'
     assert plan.episode_viewings == [
-        EpisodeViewing(1, 1, at(6)),
-        EpisodeViewing(1, 2, at(7)),
+        EpisodeViewing(1, 1, at(6), '1396'),
+        EpisodeViewing(1, 2, at(7), '1396'),
     ]
     assert plan.season_marks == []
     assert plan.flags == set()
@@ -198,8 +198,33 @@ def test_completed_season_without_episode_rows_is_a_mark():
             end_date='2023-04-06T20:00:00Z',
         ),
     )
-    assert plan.season_marks == [SeasonMark(2, at(6))]
+    assert plan.season_marks == [SeasonMark(2, at(6), '1')]
     assert plan.flags == set()
+
+
+def test_viewings_of_a_show_without_an_id_carry_no_show():
+    [plan] = plans(
+        row(media_id='', media_type='tv', title='No Id', status='Completed'),
+        row(
+            media_id='',
+            media_type='episode',
+            title='No Id',
+            season_number='1',
+            episode_number='1',
+            end_date='2023-04-06T20:00:00Z',
+        ),
+        row(
+            media_id='',
+            media_type='season',
+            title='No Id',
+            season_number='2',
+            status='Completed',
+            end_date='2023-04-06T20:00:00Z',
+        ),
+    )
+    assert plan.key.provider == ''
+    assert plan.episode_viewings == [EpisodeViewing(1, 1, at(6), '')]
+    assert plan.season_marks == [SeasonMark(2, at(6), '')]
 
 
 def test_completed_season_without_a_date_is_flagged():

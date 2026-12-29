@@ -336,3 +336,151 @@ def test_failure_rolls_back_the_title(alice, synced_show, monkeypatch):
         )
     assert not LibraryEntry.objects.for_user(alice).filter(title=synced_show).exists()
     assert not events(alice, synced_show).exists()
+
+
+def numbers(user, title):
+    """Return the ``(season, episode)`` of every event of the title, sorted."""
+    return sorted(
+        (e.episode.season.number, e.episode.number) for e in events(user, title)
+    )
+
+
+def two_shows():
+    """Return an anime franchise holding TMDB season 1 of two shows.
+
+    Season 2 (3 episodes) belongs to show 100 and season 3 (the second episode
+    has not aired) to show 200; the OVA season 1 has no show.
+    """
+    title = make_ova_first_anime()
+    Season.objects.filter(title=title, number=2).update(tmdb_tv_id=100)
+    Season.objects.filter(title=title, number=3).update(tmdb_tv_id=200)
+    Episode.objects.filter(season__title=title, season__number=3).update(
+        tmdb_season_number=1
+    )
+    return title
+
+
+def test_season_mark_prefers_tmdb_numbers_over_catalog_numbers(alice):
+    title = make_ova_first_anime()
+    # A main season that has no TMDB numbers next to the one that has them.
+    Season.objects.filter(title=title, number=1).update(is_extra=False, kind='tv')
+    write(alice, title, plan(season_marks=[SeasonMark(1, LONG_AGO)]))
+    assert numbers(alice, title) == [(2, 1), (2, 2), (2, 3)]
+
+
+def test_season_mark_falls_back_to_catalog_numbers(alice):
+    title = make_ova_first_anime()
+    Season.objects.filter(title=title, number=1).update(is_extra=False, kind='tv')
+    # No TMDB season 9 anywhere, and no catalog season 9: nothing to mark.
+    result = write(alice, title, plan(season_marks=[SeasonMark(9, LONG_AGO)]))
+    assert result.flags == {'episode_not_found': 1}
+    # The numberless season is found by its catalog number when TMDB has none.
+    Episode.objects.filter(season__title=title).update(tmdb_season_number=None)
+    write(alice, title, plan(season_marks=[SeasonMark(1, LONG_AGO)]))
+    assert numbers(alice, title) == [(1, 1)]
+
+
+def test_episode_viewing_of_a_show_marks_only_that_show(alice):
+    title = two_shows()
+    write(
+        alice,
+        title,
+        plan(
+            key=Key('tmdb_tv', '200'),
+            episode_viewings=[EpisodeViewing(1, 1, LONG_AGO, '200')],
+        ),
+    )
+    assert numbers(alice, title) == [(3, 1)]
+
+
+def test_season_mark_of_a_show_marks_only_that_show(alice):
+    title = two_shows()
+    write(
+        alice,
+        title,
+        plan(key=Key('tmdb_tv', '200'), season_marks=[SeasonMark(1, LONG_AGO, '200')]),
+    )
+    # Season 3's second episode has not aired.
+    assert numbers(alice, title) == [(3, 1)]
+    write(
+        alice,
+        title,
+        plan(key=Key('tmdb_tv', '100'), season_marks=[SeasonMark(1, LONG_AGO, '100')]),
+    )
+    assert numbers(alice, title) == [(2, 1), (2, 2), (2, 3), (3, 1)]
+
+
+def test_a_show_never_picks_the_episodes_of_another_show(alice):
+    title = two_shows()
+    result = write(
+        alice,
+        title,
+        plan(
+            key=Key('tmdb_tv', '300'),
+            episode_viewings=[EpisodeViewing(1, 2, LONG_AGO, '300')],
+            season_marks=[SeasonMark(1, LONG_AGO, '300')],
+        ),
+    )
+    # Only the season with no show id is left to fall back on, and it holds
+    # neither TMDB season 1 nor an episode 2.
+    assert numbers(alice, title) == []
+    assert result.flags == {'episode_not_found': 2}
+
+
+def test_a_show_falls_back_to_seasons_with_no_show_id(alice, synced_show):
+    result = write(
+        alice,
+        synced_show,
+        plan(
+            key=Key('tmdb_tv', '1396'),
+            episode_viewings=[EpisodeViewing(1, 2, LONG_AGO, '1396')],
+        ),
+    )
+    assert result.viewings_added == 1
+    assert numbers(alice, synced_show) == [(1, 2)]
+
+
+def anime_title():
+    title = make_ova_first_anime()
+    Season.objects.filter(title=title, number=2).update(anilist_id=71)
+    AnimeMapping.objects.create(anilist_id=71, mal_id=5114)
+    return title
+
+
+def anime_plan(progress: int, when) -> EntryPlan:
+    return plan(
+        'anime',
+        key=Key('mal', '5114'),
+        anime_parts=[AnimePart('5114', progress, when)],
+    )
+
+
+def test_updated_anime_export_adds_only_the_new_episodes(alice):
+    title = anime_title()
+    later = datetime(2024, 2, 1, 12, 0, tzinfo=UTC)
+    write(alice, title, anime_plan(2, LONG_AGO))
+    result = write(alice, title, anime_plan(3, date(2024, 2, 1)))
+    assert result.viewings_added == 1
+    assert result.viewings_existing == 2
+    assert events(alice, title).count() == 3
+    assert events(alice, title).get(episode__number=3).watched_at == later
+    assert events(alice, title).get(episode__number=1).watched_at == LONG_AGO
+
+
+def test_anime_part_leaves_a_hand_tracked_episode_alone(alice):
+    title = anime_title()
+    first = Episode.objects.get(season__title=title, season__number=2, number=1)
+    mine = LONG_AGO - timedelta(days=100)
+    WatchEvent.objects.create(user=alice, title=title, episode=first, watched_at=mine)
+    result = write(alice, title, anime_plan(2, LONG_AGO))
+    assert result.viewings_added == 1
+    assert result.viewings_existing == 1
+    assert [e.watched_at for e in events(alice, title).filter(episode=first)] == [mine]
+
+
+def test_anime_part_written_twice_adds_nothing(alice):
+    title = anime_title()
+    write(alice, title, anime_plan(2, LONG_AGO))
+    second = write(alice, title, anime_plan(2, LONG_AGO))
+    assert (second.viewings_added, second.viewings_existing) == (0, 2)
+    assert events(alice, title).count() == 2

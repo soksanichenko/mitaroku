@@ -47,11 +47,16 @@ class Key(NamedTuple):
 
 @dataclass
 class EpisodeViewing:
-    """One watched episode."""
+    """One watched episode.
+
+    ``show`` is the TMDB show id the numbers belong to, ``''`` when the plan has
+    none: one catalog title can hold episodes of several TMDB shows.
+    """
 
     season: int
     episode: int
     when: Moment
+    show: str = ''
 
 
 @dataclass
@@ -65,10 +70,14 @@ class AnimePart:
 
 @dataclass
 class SeasonMark:
-    """A Completed season whose episodes have no rows in the file."""
+    """A Completed season whose episodes have no rows in the file.
+
+    ``show`` is the TMDB show id the season belongs to, ``''`` when unknown.
+    """
 
     season: int
     when: Moment
+    show: str = ''
 
 
 @dataclass
@@ -166,6 +175,7 @@ def _plan_movie(plan: EntryPlan, rows: list[Row]) -> None:
 
 def _plan_tv(plan: EntryPlan, rows: list[Row]) -> None:
     """Fill the episodes and seasons of a show."""
+    show = plan.key.external_id if plan.key.provider == 'tmdb_tv' else ''
     seasons_with_episodes = {row.season for row in rows if row.media_type == 'episode'}
     for row in rows:
         if row.media_type == 'episode':
@@ -176,7 +186,7 @@ def _plan_tv(plan: EntryPlan, rows: list[Row]) -> None:
             else:
                 _append_new(
                     plan.episode_viewings,
-                    EpisodeViewing(row.season, row.episode, row.end),
+                    EpisodeViewing(row.season, row.episode, row.end, show),
                 )
         elif (
             row.media_type == 'season'
@@ -187,7 +197,7 @@ def _plan_tv(plan: EntryPlan, rows: list[Row]) -> None:
             if row.end is None:
                 plan.flags.add('bad_date')
             else:
-                _append_new(plan.season_marks, SeasonMark(row.season, row.end))
+                _append_new(plan.season_marks, SeasonMark(row.season, row.end, show))
 
 
 def _plan_anime(plan: EntryPlan, rows: list[Row]) -> None:

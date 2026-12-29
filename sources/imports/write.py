@@ -190,27 +190,56 @@ class _TitleWriter:
             return None
         return when
 
-    def _find(self, season: int, number: int) -> Episode | None:
+    def _pools(self, show: str) -> list[list[Episode]]:
+        """Return the episode lists to search, best first.
+
+        One catalog title can hold seasons of several TMDB shows (an anime
+        franchise), so numbers mean nothing without the show. With a ``show``
+        its own seasons come first, then the seasons that name no show, never
+        another show's; with none, every episode is searched.
+        """
+        if not show:
+            return [self.episodes]
+        return [
+            [e for e in self.episodes if str(e.season.tmdb_tv_id) == show],
+            [e for e in self.episodes if e.season.tmdb_tv_id is None],
+        ]
+
+    def _find(self, season: int, number: int, show: str) -> Episode | None:
         """Find an episode by TMDB numbers, else by catalog numbers.
 
         The catalog numbers are used only for an episode with no TMDB numbers
         (provider data without them); one that has them is a different episode
         when the numbers differ.
         """
-        for episode in self.episodes:
-            if (episode.tmdb_season_number, episode.tmdb_episode_number) == (
-                season,
-                number,
-            ):
-                return episode
-        for episode in self.episodes:
-            if (
-                episode.tmdb_season_number is None
-                and episode.tmdb_episode_number is None
-                and (episode.season.number, episode.number) == (season, number)
-            ):
-                return episode
+        for pool in self._pools(show):
+            for episode in pool:
+                if (episode.tmdb_season_number, episode.tmdb_episode_number) == (
+                    season,
+                    number,
+                ):
+                    return episode
+            for episode in pool:
+                if (
+                    episode.tmdb_season_number is None
+                    and episode.tmdb_episode_number is None
+                    and (episode.season.number, episode.number) == (season, number)
+                ):
+                    return episode
         return None
+
+    def _season_episodes(self, season: int, show: str) -> list[Episode]:
+        """Return the main episodes of a season: by TMDB number, else catalog number."""
+        for pool in self._pools(show):
+            main = [e for e in pool if e.pk in self.main_ids]
+            found = [e for e in main if e.tmdb_season_number == season] or [
+                e
+                for e in main
+                if e.tmdb_season_number is None and e.season.number == season
+            ]
+            if found:
+                return found
+        return []
 
     def movie_viewings(self) -> None:
         """Queue the viewings of a movie."""
@@ -222,7 +251,7 @@ class _TitleWriter:
     def episode_viewings(self) -> None:
         """Queue the watched episodes of a show."""
         for viewing in self.plan.episode_viewings:
-            episode = self._find(viewing.season, viewing.episode)
+            episode = self._find(viewing.season, viewing.episode, viewing.show)
             if episode is None:
                 self.flags['episode_not_found'] += 1
             elif episode.pk not in self.aired:
@@ -238,15 +267,7 @@ class _TitleWriter:
         Episodes that have a viewing (of any time) are left as they are.
         """
         for mark in self.plan.season_marks:
-            episodes = [
-                e
-                for e in self.episodes
-                if e.pk in self.main_ids
-                and (
-                    e.tmdb_season_number == mark.season
-                    or (e.tmdb_season_number is None and e.season.number == mark.season)
-                )
-            ]
+            episodes = self._season_episodes(mark.season, mark.show)
             if not episodes:
                 self.flags['episode_not_found'] += 1
                 continue
@@ -290,7 +311,10 @@ class _TitleWriter:
         )
 
     def _mark_first(self, season: Season, progress: int, value: Moment) -> None:
-        """Queue the first ``progress`` aired episodes of ``season`` at ``value``."""
+        """Queue the first ``progress`` aired episodes of ``season`` at ``value``.
+
+        Episodes the user already has a viewing of are counted, not written again.
+        """
         own = [e for e in self.episodes if e.season_id == season.pk]
         aired = [e for e in own if e.pk in self.aired]
         chosen = aired[:progress]
@@ -302,7 +326,12 @@ class _TitleWriter:
         when = self._moment(value) if chosen else None
         if when is not None:
             for episode in chosen:
-                self.viewings.add(episode, when)
+                # Like a season mark: an episode with any viewing is left alone,
+                # so an updated export adds no rewatch of the earlier ones.
+                if episode.pk in self.viewings.watched_episodes:
+                    self.viewings.existing += 1
+                else:
+                    self.viewings.add(episode, when)
 
     def incomplete(self) -> bool:
         """Return whether a Completed title has fewer watched than aired episodes."""
