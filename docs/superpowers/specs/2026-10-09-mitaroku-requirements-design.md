@@ -16,6 +16,7 @@ Success criteria for the MVP:
   progress and the next air date.
 - A user can import an existing library (Yamtrack CSV, which also covers MyShows;
   IMDb CSV; Letterboxd CSV) and export it back out.
+  Yamtrack is built; IMDb and Letterboxd come later.
 - A user receives notifications (on-site, email, Telegram) about episodes,
   premieres and release dates.
 - The service runs behind the existing SSO portal and deploys with the existing

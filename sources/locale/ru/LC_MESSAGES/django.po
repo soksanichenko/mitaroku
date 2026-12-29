@@ -1451,6 +1451,9 @@ msgstr "Остановлен"
 msgid "The title databases stopped answering, so the import was stopped. What was done so far is kept. Try again later."
 msgstr "Базы тайтлов перестали отвечать, поэтому импорт остановлен. Уже сделанное сохранено. Попробуйте позже."
 
+msgid "The title databases stopped answering, so the import was stopped. Nothing was added to your library yet. The titles found so far are remembered, so running the import again is faster. Try again later."
+msgstr "Базы тайтлов перестали отвечать, поэтому импорт остановлен. В вашу библиотеку пока ничего не добавлено. Найденные тайтлы запомнены, так что повторный импорт пройдёт быстрее. Попробуйте позже."
+
 msgid "The import failed because of an error. Try again later."
 msgstr "Импорт не удался из-за ошибки. Попробуйте позже."
 
@@ -1494,6 +1497,9 @@ msgstr "Скачать"
 msgid "Nothing from your library is lost."
 msgstr "Из вашей библиотеки ничего не теряется."
 
+msgid "Viewings of titles that you removed from your library are not included."
+msgstr "Просмотры тайтлов, которые вы удалили из библиотеки, в файл не попадают."
+
 msgid "Other trackers cannot read this file."
 msgstr "Другие трекеры не смогут прочитать этот файл."
 
@@ -1506,8 +1512,14 @@ msgstr "Франшизы аниме не сгруппированы: кажды�
 msgid "Anime keep only the number of watched episodes, not their dates."
 msgstr "У аниме сохраняется только число просмотренных серий, без их дат."
 
+msgid "Anime keep the number of watched episodes and one date per season (the latest viewing), not per-episode dates."
+msgstr "У аниме сохраняются число просмотренных серий и одна дата на сезон (последний просмотр), а не даты отдельных серий."
+
 msgid "Anime seasons with no MAL id are not exported."
 msgstr "Сезоны аниме без MAL id не экспортируются."
+
+msgid "Movies and shows that have no TMDB id are not exported."
+msgstr "Фильмы и сериалы без TMDB id не экспортируются."
 
 msgid "Viewings of episodes that have not aired yet are left out."
 msgstr "Просмотры серий, которые ещё не вышли, не попадают в файл."

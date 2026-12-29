@@ -56,7 +56,7 @@ def test_page_renders_form_and_history(client, portal_headers, alice, bob):
     )
     job_of(alice, state='failed', stop_reason='provider')
     newest = job_of(alice, state='done', total=4, counts={'entries_added': 4})
-    job_of(bob, state='running')
+    other = job_of(bob, state='running')
 
     response = client.get(PAGE, **portal_headers)
 
@@ -74,7 +74,13 @@ def test_page_renders_form_and_history(client, portal_headers, alice, bob):
     assert f'id="import-job-{newest.pk}"' in html
     assert html.count('class="mt-imp-past"') == 1
     assert f'id="import-job-{old.pk}"' not in html
-    assert 'running' not in html
+    # The one earlier job is listed by its state; another user's running job is
+    # not there, and nothing on the page polls.
+    past = re.search(r'<li class="mt-imp-past">(.*?)</li>', html, re.DOTALL).group(1)
+    assert 'Failed' in past
+    assert f'id="import-job-{other.pk}"' not in html
+    assert 'Importing' not in html
+    assert 'hx-trigger' not in html
 
 
 def test_page_renders_the_first_visit(client, portal_headers, alice):
@@ -191,15 +197,20 @@ def test_a_rejected_page_is_russian_for_a_russian_user(client, portal_headers, a
 
 def test_job_fragment_polls_only_while_running(client, portal_headers, alice):
     running = job_of(alice, state='running', phase='resolve', cursor=2, total=5)
+    writing = job_of(alice, state='running', phase='write', cursor=3, total=5)
     queued_job = job_of(alice, state='queued', total=5)
+    progress = {
+        running: 'Looking up titles: 2 of 5',
+        writing: 'Writing your library: 3 done',
+        queued_job: 'The import is in the queue',
+    }
 
-    for job in (running, queued_job):
+    for job, text in progress.items():
         html = client.get(fragment_url(job), **portal_headers).content.decode()
         assert 'hx-trigger="every 3s"' in html
         assert f'hx-get="{fragment_url(job)}"' in html
         assert 'hx-swap="outerHTML"' in html
-    html = client.get(fragment_url(running), **portal_headers).content.decode()
-    assert '2' in html and '5' in html
+        assert text in html
 
     for state in ('done', 'stopped', 'failed'):
         job = job_of(
@@ -240,7 +251,22 @@ def test_a_finished_job_shows_the_report_escaped(client, portal_headers, alice):
 def test_a_stopped_job_says_why(client, portal_headers, alice):
     job = job_of(alice, state='stopped', stop_reason='provider')
     html = client.get(fragment_url(job), **portal_headers).content.decode()
-    assert 'kept' in html
+    assert 'stopped answering' in html
+    # A stopped job has written nothing, and the page must not say it kept work.
+    assert 'Nothing was added to your library yet' in html
+    assert 'running the import again is faster' in html
+    assert 'is kept' not in html
+
+
+def test_a_stopped_job_says_why_in_russian(client, portal_headers, alice):
+    alice.profile.interface_language = 'ru'
+    alice.profile.save()
+    job = job_of(alice, state='stopped', stop_reason='provider')
+
+    html = client.get(fragment_url(job), **portal_headers).content.decode()
+
+    assert 'В вашу библиотеку пока ничего не добавлено' in html
+    assert 'Уже сделанное сохранено' not in html
 
 
 def test_other_users_job_is_404(client, portal_headers, alice, bob):

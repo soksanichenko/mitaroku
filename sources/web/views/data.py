@@ -112,7 +112,8 @@ STATE_LABELS = {
 STOP_TEXTS = {
     'provider': _(
         'The title databases stopped answering, so the import was stopped. '
-        'What was done so far is kept. Try again later.'
+        'Nothing was added to your library yet. The titles found so far are '
+        'remembered, so running the import again is faster. Try again later.'
     ),
     'error': _('The import failed because of an error. Try again later.'),
     'stale': _('The import was lost: nothing had been done for too long. Try again.'),

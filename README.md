@@ -266,15 +266,19 @@ and listed in the report. IMDb and Letterboxd imports are not built.
 - An import is a background job: `run_huey` must be running. A TMDB token is required
   (`providers.tmdb_token`); an import is refused up front without it. AniList needs no
   key. In production the web server must accept request bodies up to 20 MB on
-  `settings/import/start/` (nginx `client_max_body_size 20m;`).
+  `settings/import/start/` (nginx `client_max_body_size 20m;`). A new instance needs the
+  anime id mapping loaded first (`manage.py refresh_mapping`, which the worker then repeats
+  every Monday at 03:30 UTC); without it every anime row is reported as not found.
 - Limits: 20 MB, 50,000 rows, 5 imports per 24 hours, one at a time. A job that has
   shown no activity for 2 hours is closed as lost, by the hourly cleanup (minute 20) or
   at the next upload. The uploaded file is deleted from the database as soon as the job
   ends. Reports are kept for 7 days, then deleted.
 - Dating: a movie viewing is the row's `end_date`, not `progressed_at` (which Yamtrack
   sets to the import date); that is the fallback only for a Completed movie with no
-  dated row, and the report lists it. A date without a time becomes 12:00 in your time
-  zone. Episode viewings use the episode row's `end_date`. Yamtrack keeps only an
+  dated row, and only when you have no viewing of that movie yet: the report lists it.
+  A date without a time becomes 12:00 in your time zone; a viewing of the same movie or
+  episode less than 12 hours from that moment counts as already there, so importing
+  again after you change your time zone adds nothing. Episode viewings use the episode row's `end_date`. Yamtrack keeps only an
   episode count for anime, so the first N aired episodes of the matching season are
   marked at the row's date, skipping episodes that already have a viewing: an updated
   export never adds false rewatches, and a rewatch of an anime cannot be imported.
@@ -283,20 +287,27 @@ and listed in the report. IMDb and Letterboxd imports are not built.
   unless "overwrite" is ticked, and overwrite never erases a score or a note. Importing
   the same file again adds nothing.
 - A title the provider does not know is reported as not found. If the providers stop
-  answering, the job stops with the work done so far kept; resolved titles are cached,
-  so a rerun is cheap.
+  answering, the job stops before anything is written to your library; the titles found
+  so far are remembered in the catalog, so a rerun is faster. A title that fails
+  unexpectedly is listed as failed and the import goes on.
 
 ### Export
 
 The Export page offers two files, and says on the page what each one loses:
 
-- JSON backup (`format: mitaroku-backup`, `version: 1`): the whole library with its
-  viewings. Nothing from the library is lost, but other trackers cannot read it and it
-  holds no catalog data (posters, descriptions, episode lists).
+- JSON backup (`format: mitaroku-backup`, `version: 1`): the library with its viewings,
+  except viewings of titles that you removed from your library. Other trackers cannot
+  read it and it holds no catalog data (posters, descriptions, episode lists). Each
+  viewing is `{at, season, episode, tmdb_season, tmdb_episode, anilist_id}`: `season` and
+  `episode` are the catalog's numbers (the episode within its season, or within its
+  AniList entry for an anime), `tmdb_season` and `tmdb_episode` are TMDB's numbers, or
+  null when TMDB has none for the episode, and `anilist_id` is the AniList id of an
+  anime's season. A movie's viewing has only `at`; the other keys are null.
 - Yamtrack CSV, readable by Yamtrack and by this import. Anime franchises are not
-  grouped (every season is a separate title), anime keep only the number of watched
-  episodes and not their dates, seasons with no MAL id are not exported, and viewings of
-  episodes that have not aired yet are left out. Cells that start with `=`, `+`, `-` or
+  grouped (every season is a separate title), anime keep the number of watched episodes
+  and one date per season (the latest viewing), not per-episode dates, seasons with no MAL
+  id are not exported, movies and shows that have no TMDB id are not exported, and
+  viewings of episodes that have not aired yet are left out. Cells that start with `=`, `+`, `-` or
   `@` get a leading `'` so a spreadsheet cannot run them as formulas.
 
 ## License

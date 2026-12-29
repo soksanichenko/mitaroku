@@ -231,8 +231,9 @@ def test_provider_outage_stops_the_job(
     assert job.state == 'stopped'
     assert job.stop_reason == 'provider'
     assert job.payload is None and job.finished_at is not None
-    # The work so far is kept: the title that needed no provider is resolved, the
-    # two that failed are listed, and the one after them was never tried.
+    # The resolved titles are remembered: the one that needed no provider is
+    # resolved, the two that failed are listed, and the one after them was never
+    # tried. Nothing is written to the library.
     assert job.resolved == {
         'tmdb_movie:603': synced_movie.pk,
         'tmdb_movie:604': 'provider',
@@ -871,3 +872,49 @@ def test_a_long_import_whose_chunks_keep_arriving_is_never_stale(
     )
     assert cleanup_imports.call_local() == 0
     assert ImportJob.objects.for_user(alice).get(pk=job.pk).state == 'running'
+
+
+def test_a_rerun_after_a_worker_died_mid_write_gives_the_clean_result(
+    alice, bob, fake_clients, mapped_anime, file_bytes, capture_on_commit, monkeypatch
+):
+    clean = run(bob, file_bytes, capture_on_commit)
+    monkeypatch.setattr(limits, 'CHUNK_TITLES', 1)
+    monkeypatch.setattr('imports.runner.run_import_task', lambda job_id: None)
+    with capture_on_commit():
+        dead = start_import(alice, file_bytes, overwrite=False)
+    # Three titles to resolve, then two of the three written before the worker dies.
+    for _ in range(5):
+        job = ImportJob.objects.for_user(alice).select_related('user').get(pk=dead.pk)
+        run_chunk(job, timezone.now())
+    midway = ImportJob.objects.for_user(alice).get(pk=dead.pk)
+    assert (midway.state, midway.phase, midway.cursor) == ('running', 'write', 2)
+    assert LibraryEntry.objects.for_user(alice).count() == 2
+    written = WatchEvent.objects.for_user(alice).count()
+    assert 0 < written < WatchEvent.objects.for_user(bob).count()
+
+    ImportJob.objects.for_user(alice).filter(pk=dead.pk).update(
+        touched_at=timezone.now() - timedelta(hours=3)
+    )
+    assert cleanup_imports.call_local() == 1
+
+    closed = ImportJob.objects.for_user(alice).get(pk=dead.pk)
+    assert (closed.state, closed.stop_reason, closed.payload) == (
+        'failed',
+        'stale',
+        None,
+    )
+    # The partial result is still there, and nothing else has changed.
+    assert LibraryEntry.objects.for_user(alice).count() == 2
+    assert WatchEvent.objects.for_user(alice).count() == written
+
+    monkeypatch.setattr('imports.runner.run_import_task', run_import_task)
+    rerun = run(alice, file_bytes, capture_on_commit)
+
+    assert rerun.state == 'done'
+    assert library(alice) == library(bob)
+    assert WatchEvent.objects.for_user(alice).count() == (
+        WatchEvent.objects.for_user(bob).count()
+    )
+    assert (rerun.counts['entries_added'], rerun.counts['entries_kept']) == (1, 2)
+    assert rerun.counts['viewings_existing'] == written
+    assert rerun.counts['viewings_added'] == clean.counts['viewings_added'] - written

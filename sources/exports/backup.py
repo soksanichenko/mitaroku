@@ -5,23 +5,34 @@ from datetime import datetime
 
 from accounts.models import User
 
-from .library import Item, load, tmdb_numbers
+from .library import Item, load
 
 
 def _viewing(item: Item, event) -> dict:
-    """Return one viewing of ``item`` as it is written to the backup."""
+    """Return one viewing of ``item`` as it is written to the backup.
+
+    Both numberings are written and named, so a reader never has to guess: the
+    catalog's (``season``, ``episode``) and TMDB's (``tmdb_season``,
+    ``tmdb_episode``, null when TMDB has none for the episode). A movie has none.
+    """
     episode = event.episode
-    season = number = None
-    if episode is not None:
-        season, number = tmdb_numbers(episode)
+    if episode is None:
+        return {
+            'at': event.watched_at.isoformat(),
+            'season': None,
+            'episode': None,
+            'tmdb_season': None,
+            'tmdb_episode': None,
+            'anilist_id': None,
+        }
     return {
         'at': event.watched_at.isoformat(),
-        'season': season,
-        'episode': number,
+        'season': episode.season.number,
+        'episode': episode.number,
+        'tmdb_season': episode.tmdb_season_number,
+        'tmdb_episode': episode.tmdb_episode_number,
         'anilist_id': (
-            episode.season.anilist_id
-            if episode is not None and item.entry.title.kind == 'anime'
-            else None
+            episode.season.anilist_id if item.entry.title.kind == 'anime' else None
         ),
     }
 
@@ -37,8 +48,10 @@ def build(user: User, now: datetime) -> dict:
         ``{'format', 'version', 'exported_at', 'entries'}``. Each entry has the
         kind, the title, its external ids (the first of each provider), the
         status, score, note, the time it was added and its viewings. A viewing
-        has the episode's TMDB season and episode numbers (the catalog's when
-        TMDB has none), and the season's AniList id for an anime.
+        has ``at`` and, for an episode, the catalog numbers (``season``, and
+        ``episode`` within that season or entry), the TMDB numbers
+        (``tmdb_season``, ``tmdb_episode``; null when TMDB has none) and, for an
+        anime, the season's ``anilist_id``; for a movie they are all null.
     """
     return {
         'format': 'mitaroku-backup',

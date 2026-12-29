@@ -29,6 +29,23 @@ def test_page_lists_losses_for_both_formats(client, portal_headers, alice):
     assert 'href="/settings/"' in html
 
 
+def test_the_losses_say_what_is_really_left_out():
+    json_losses = [str(sentence) for sentence in LOSSES['json']]
+    csv_losses = [str(sentence) for sentence in LOSSES['yamtrack']]
+
+    assert 'Nothing from your library is lost.' not in json_losses
+    assert (
+        'Viewings of titles that you removed from your library are not included.'
+        in json_losses
+    )
+    assert (
+        'Anime keep the number of watched episodes and one date per season '
+        '(the latest viewing), not per-episode dates.' in csv_losses
+    )
+    assert 'Movies and shows that have no TMDB id are not exported.' in csv_losses
+    assert not any('not their dates' in sentence for sentence in csv_losses)
+
+
 def test_page_is_translated(client, portal_headers, alice):
     alice.profile.interface_language = 'ru'
     alice.profile.save()

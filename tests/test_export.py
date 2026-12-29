@@ -129,38 +129,62 @@ def test_backup_structure(alice, bob):
         one['added_at']
         == LibraryEntry.objects.for_user(alice).get(title=movie).added_at.isoformat()
     )
+    empty = {
+        'season': None,
+        'episode': None,
+        'tmdb_season': None,
+        'tmdb_episode': None,
+        'anilist_id': None,
+    }
     assert one['viewings'] == [
-        {'at': FIRST.isoformat(), 'season': None, 'episode': None, 'anilist_id': None},
-        {
-            'at': SECOND.isoformat(),
-            'season': None,
-            'episode': None,
-            'anilist_id': None,
-        },
+        {'at': FIRST.isoformat(), **empty},
+        {'at': SECOND.isoformat(), **empty},
     ]
 
     two = by_title['Breaking Bad']
     assert two['kind'] == 'tv'
     assert two['external_ids'] == {'tmdb_tv': '1396'}
-    assert [(v['season'], v['episode'], v['anilist_id']) for v in two['viewings']] == [
-        (1, 1, None),
-        (1, 2, None),
+    assert [v for v in two['viewings']] == [
+        {
+            'at': (FIRST + timedelta(days=index)).isoformat(),
+            'season': 1,
+            'episode': index + 1,
+            'tmdb_season': 1,
+            'tmdb_episode': index + 1,
+            'anilist_id': None,
+        }
+        for index in range(2)
     ]
 
+    # The catalog numbers are the entry's own; the TMDB ones are what TMDB says.
     three = by_title['Franchise']
     assert three['kind'] == 'anime'
     assert three['external_ids'] == {'anilist': '70'}
-    assert [
-        (v['season'], v['episode'], v['anilist_id']) for v in three['viewings']
-    ] == [
-        (1, 1, 70),
-        (1, 2, 70),
-        (1, 3, 70),
+    assert three['viewings'] == [
+        {
+            'at': (FIRST + timedelta(days=index)).isoformat(),
+            'season': 2,
+            'episode': index + 1,
+            'tmdb_season': 1,
+            'tmdb_episode': index + 1,
+            'anilist_id': 70,
+        }
+        for index in range(3)
     ]
     assert 'Bobs Movie' not in backup.dumps(alice, NOW)
 
 
-def test_backup_falls_back_to_catalog_numbers_and_dumps_utf8(alice):
+def test_backup_keeps_the_catalog_and_tmdb_numbers_of_an_extra_season_apart(alice):
+    title, episodes, extra = show_of(alice, watched=0)
+    view(alice, title, FIRST, extra)
+
+    [viewing] = backup.build(alice, NOW)['entries'][0]['viewings']
+
+    assert (viewing['season'], viewing['episode']) == (2, 1)
+    assert (viewing['tmdb_season'], viewing['tmdb_episode']) == (0, 1)
+
+
+def test_backup_has_no_tmdb_numbers_when_tmdb_has_none_and_dumps_utf8(alice):
     title, episodes, _ = make_show('Ёлки')
     track(alice, title, note='Заметка')
     view(alice, title, FIRST, episodes[0])
@@ -171,6 +195,7 @@ def test_backup_falls_back_to_catalog_numbers_and_dumps_utf8(alice):
     data = json.loads(text)
     viewing = data['entries'][0]['viewings'][0]
     assert (viewing['season'], viewing['episode']) == (1, 1)
+    assert (viewing['tmdb_season'], viewing['tmdb_episode']) == (None, None)
     assert '\n  ' in text  # indented
 
 

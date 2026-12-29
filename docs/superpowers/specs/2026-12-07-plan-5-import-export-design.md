@@ -194,6 +194,7 @@ author's calls, not the user's, and are listed to the user for a check.
   routing TMDB TV rows into AniList franchises through the bridge, with the season and
   episode offset conversion it needs, is not part of this plan; the report counts the
   TMDB shows that the bridge knows, so it is visible if another user's file has them.
+  That count is deferred and not built: such shows currently import as plain TV titles.
 - **The exported Yamtrack CSV is meant for Yamtrack's own importer.** It uses the real
   export's column set and order (including `created_at`), quotes every cell, and follows
   its row pattern: a row per library entry carrying status, score and notes, and for
