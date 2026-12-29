@@ -192,7 +192,7 @@ def test_title_fallback_ambiguous(fake_clients, monkeypatch):
         'imports.resolve.search',
         found(
             hit('tmdb_movie', '603', 'The Matrix'),
-            hit('tmdb_tv', '1396', 'The Matrix'),
+            hit('tmdb_movie', '604', 'The Matrix'),
         ),
     )
 
@@ -200,6 +200,32 @@ def test_title_fallback_ambiguous(fake_clients, monkeypatch):
         None, 'ambiguous'
     )
     assert not Title.objects.exists()
+
+
+def test_title_fallback_ignores_hits_of_another_kind(fake_clients, monkeypatch):
+    monkeypatch.setattr(
+        'imports.resolve.search', found(hit('tmdb_tv', '1396', 'The Matrix'))
+    )
+
+    assert resolve(plan('', 'The Matrix'), fake_clients, 'en') == Resolution(
+        None, 'unmatched'
+    )
+    assert not Title.objects.exists()
+
+
+def test_title_fallback_kind_picks_between_same_named_hits(fake_clients, monkeypatch):
+    monkeypatch.setattr(
+        'imports.resolve.search',
+        found(
+            hit('tmdb_tv', '1396', 'The Matrix'),
+            hit('tmdb_movie', '603', 'The Matrix'),
+        ),
+    )
+
+    result = resolve(plan('', 'The Matrix'), fake_clients, 'en')
+
+    assert result.reason == ''
+    assert Title.objects.get(pk=result.title_id).kind == 'movie'
 
 
 def test_title_fallback_unmatched(fake_clients, monkeypatch):

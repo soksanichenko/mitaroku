@@ -53,7 +53,7 @@ def resolve(entry: EntryPlan, clients: Clients, language: str) -> Resolution:
     """
     provider, external_id = entry.key
     if not provider:
-        return _resolve_by_name(external_id, clients, language)
+        return _resolve_by_name(external_id, entry.kind, clients, language)
     if not EXTERNAL_ID.fullmatch(external_id):
         # No provider has an id this long.
         return Resolution(None, 'unmatched')
@@ -73,14 +73,20 @@ def resolve(entry: EntryPlan, clients: Clients, language: str) -> Resolution:
     return _resolve_hit(placeholder_hit(provider, external_id), clients)
 
 
-def _resolve_by_name(name: str, clients: Clients, language: str) -> Resolution:
-    """Resolve an entry with no id by the one search hit that is named like it."""
+def _resolve_by_name(
+    name: str, kind: str, clients: Clients, language: str
+) -> Resolution:
+    """Resolve an entry with no id by the one hit of its kind named like it.
+
+    Hits of another kind never match: a movie must not get a show's title.
+    """
     results = search(name, language, tmdb=clients.tmdb, anilist=clients.anilist)
     wanted = name.casefold()
     matches = [
         hit
         for hit in results.hits
-        if wanted in (hit.title.casefold(), hit.original_title.casefold())
+        if hit.kind == kind
+        and wanted in (hit.title.casefold(), hit.original_title.casefold())
     ]
     if len(matches) == 1:
         return _resolve_hit(matches[0], clients)
