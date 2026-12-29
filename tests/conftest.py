@@ -127,6 +127,7 @@ def fake_clients(monkeypatch) -> Clients:
     clients = Clients(tmdb=tmdb, anilist=anilist)
     monkeypatch.setattr('tracking.adding.default_clients', lambda: clients)
     monkeypatch.setattr('catalog.tasks.default_clients', lambda: clients)
+    monkeypatch.setattr('imports.runner.default_clients', lambda: clients)
     return clients
 
 
@@ -136,6 +137,7 @@ def failing_clients(monkeypatch) -> Clients:
     clients = Clients(tmdb=FailingProvider(), anilist=FailingProvider())
     monkeypatch.setattr('tracking.adding.default_clients', lambda: clients)
     monkeypatch.setattr('catalog.tasks.default_clients', lambda: clients)
+    monkeypatch.setattr('imports.runner.default_clients', lambda: clients)
     return clients
 
 
