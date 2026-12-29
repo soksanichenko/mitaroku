@@ -211,3 +211,37 @@ def test_numbers_in_range_are_kept():
     assert one(score='-3').score == 0
     assert one(score='0.' + '9' * 30).score == 1
     assert one(progress='100001').progress == 0
+
+
+def test_nul_characters_are_dropped():
+    parsed = parse(
+        csv_bytes(
+            row(media_type='movie', title='He\x00at', notes='a\x00b'),
+            row(media_type='game', title='Ze\x00lda'),
+        )
+    )
+
+    assert [(r.title, r.note) for r in parsed.rows] == [('Heat', 'ab')]
+    assert [s.title for s in parsed.skipped] == ['Zelda']
+
+
+@pytest.mark.parametrize('prefix', ['=', '+', '-', '@', '\t', '\r'])
+def test_the_exports_formula_apostrophe_is_taken_off(prefix):
+    parsed = parse(
+        csv_bytes(
+            row(media_type='movie', title=f"'{prefix}Heat", notes=f"'{prefix}good")
+        )
+    )
+
+    [movie] = parsed.rows
+    assert movie.note == f'{prefix}good'
+    # A title cell is stripped of blanks, so only the visible prefixes survive.
+    assert movie.title == f'{prefix}Heat'.strip()
+
+
+def test_other_apostrophes_are_kept():
+    [movie] = parse(
+        csv_bytes(row(media_type='movie', title="'Allo 'Allo", notes="'quoted' note"))
+    ).rows
+
+    assert (movie.title, movie.note) == ("'Allo 'Allo", "'quoted' note")

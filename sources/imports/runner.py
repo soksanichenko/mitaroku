@@ -9,7 +9,8 @@ events, one catalog title at a time.
 
 import logging
 import time
-from datetime import datetime, timedelta
+import traceback
+from datetime import date, datetime, timedelta
 
 from accounts.models import User
 from catalog.models import Title
@@ -22,7 +23,7 @@ from redis.exceptions import RedisError
 from . import limits, report, yamtrack
 from .entries import EntryPlan, build_entries
 from .models import ImportJob
-from .resolve import resolve
+from .resolve import Resolution, resolve
 from .tasks import ACTIVE, fail_job, run_import_task
 from .write import merge, write_title
 
@@ -31,7 +32,6 @@ logger = logging.getLogger(__name__)
 # Flags of a plan and of a written title, with the report bucket and reason each
 # one is listed under. A flag that is in neither table is not reported.
 PLAN_FLAGS = {
-    'import_dated': ('import_dated', 'import_dated'),
     'note_cut': ('notes_cut', 'note_cut'),
     'bad_date': ('unreadable_dates', 'bad_date'),
     'bad_episode_row': ('unreadable_dates', 'bad_episode_row'),
@@ -40,6 +40,7 @@ WRITE_FLAGS = {
     'not_aired': ('unaired', 'not_aired'),
     'future': ('unaired', 'future'),
     'bad_date': ('unreadable_dates', 'bad_date'),
+    'import_dated': ('import_dated', 'import_dated'),
     'episode_not_found': ('incomplete', 'episode_not_found'),
     'anime_season_not_found': ('incomplete', 'anime_season_not_found'),
     'incomplete': ('incomplete', 'incomplete'),
@@ -49,6 +50,19 @@ ENTRY_COUNTS = {
     'kept': 'entries_kept',
     'overwritten': 'entries_overwritten',
 }
+
+
+def _describe(error: BaseException) -> str:
+    """Name an error and where it was raised, without its message.
+
+    A message can hold what the file said (a title in a ``KeyError``, a value in
+    a database error), so logs of an import carry this instead of a traceback.
+    """
+    frames = traceback.extract_tb(error.__traceback__)
+    if not frames:
+        return type(error).__name__
+    last = frames[-1]
+    return f'{type(error).__name__} at {last.filename}:{last.lineno}'
 
 
 class UploadTooLarge(Exception):
@@ -233,8 +247,10 @@ def run_chunk(job: ImportJob, now: datetime) -> None:
     """
     try:
         _run_chunk(job, now)
-    except Exception:
-        logger.exception('Import job %s crashed', job.pk)
+    except Exception as error:
+        # Not logger.exception: the traceback prints the message, which can hold
+        # what the file said.
+        logger.error('Import job %s crashed: %s', job.pk, _describe(error))
         fail_job(job.user, job.pk, 'error', timezone.now())
         raise
 
@@ -284,7 +300,20 @@ def _resolve_phase(job: ImportJob, entries: list[EntryPlan], budget: _Budget) ->
     streak = job.report.get('streak', 0)
     while job.cursor < len(entries) and not budget.spent():
         entry = entries[job.cursor]
-        result = resolve(entry, clients, language)
+        try:
+            result = resolve(entry, clients, language)
+        except Exception as error:
+            # One odd title must not end the job: every rerun would meet it again.
+            # The position and provider are all the log may say about the entry.
+            logger.error(
+                'Import job %s: resolving entry %s (%s) failed: %s',
+                job.pk,
+                job.cursor,
+                entry.key.provider or 'by name',
+                _describe(error),
+            )
+            # It says nothing about the providers, so the streak is left as it is.
+            result = Resolution(None, 'error')
         budget.used += 1
         job.cursor += 1
         if result.created:
@@ -294,8 +323,9 @@ def _resolve_phase(job: ImportJob, entries: list[EntryPlan], budget: _Budget) ->
             streak = 0
             continue
         job.resolved[entry.ref] = result.reason
-        # A provider failure is not the file's fault, so it is listed as failed.
-        bucket = result.reason if result.reason != 'provider' else 'failed'
+        # A provider failure is not the file's fault, so it is listed as failed;
+        # so is an unexpected error.
+        bucket = 'failed' if result.reason in ('provider', 'error') else result.reason
         report.add(job.report, bucket, entry.name, result.reason)
         if result.reason == 'provider':
             streak += 1
@@ -335,7 +365,9 @@ def _write_phase(
     return job.cursor >= len(groups)
 
 
-def _write_group(job: ImportJob, group: list[EntryPlan], now: datetime, today) -> None:
+def _write_group(
+    job: ImportJob, group: list[EntryPlan], now: datetime, today: date
+) -> None:
     """Merge and write the entries of one title; a failure is only reported."""
     name = group[0].name
     title_id = job.resolved[group[0].ref]
@@ -345,9 +377,14 @@ def _write_group(job: ImportJob, group: list[EntryPlan], now: datetime, today) -
         result = write_title(
             job.user, title, plan, overwrite=job.overwrite, now=now, today=today
         )
-    except Exception:
+    except Exception as error:
         # One title must not stop the others; the id is all the log may hold.
-        logger.exception('Writing title %s of import job %s failed', title_id, job.pk)
+        logger.error(
+            'Writing title %s of import job %s failed: %s',
+            title_id,
+            job.pk,
+            _describe(error),
+        )
         report.add(job.report, 'failed', name, 'error')
         return
     report.bump(job.counts, ENTRY_COUNTS[result.entry])

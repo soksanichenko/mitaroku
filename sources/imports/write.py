@@ -8,7 +8,7 @@ Planned show with watched episodes stays Planned.
 import logging
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, time, tzinfo
+from datetime import UTC, date, datetime, time, timedelta, tzinfo
 
 from accounts.models import User
 from catalog.models import Episode, Season, Title
@@ -25,6 +25,10 @@ logger = logging.getLogger(__name__)
 
 # A day without a time is the middle of that day in the user's zone.
 NOON = time(12)
+# A viewing dated by a bare day counts as already there when the title has one
+# less than this far from the computed noon: the same day, whichever zone the user
+# had when it was imported. Two days are 24 hours apart, so they stay apart.
+DAY_ONLY_WINDOW = timedelta(hours=12)
 
 
 @dataclass
@@ -37,7 +41,8 @@ class WriteResult:
         viewings_existing: Viewings of the plan that were already there.
         flags: Per-title facts for the report, only the non-zero ones:
             ``not_aired``, ``future``, ``episode_not_found``,
-            ``anime_season_not_found``, ``bad_date`` and ``incomplete``.
+            ``anime_season_not_found``, ``bad_date``, ``import_dated`` and
+            ``incomplete``.
     """
 
     entry: str
@@ -89,6 +94,9 @@ def merge(entries: list[EntryPlan]) -> EntryPlan:
         score=score,
         note=note,
         movie_viewings=[v for entry in entries for v in entry.movie_viewings],
+        placeholder_viewings=[
+            v for entry in entries for v in entry.placeholder_viewings
+        ],
         episode_viewings=[v for entry in entries for v in entry.episode_viewings],
         season_marks=[m for entry in entries for m in entry.season_marks],
         anime_parts=[p for entry in entries for p in entry.anime_parts],
@@ -111,6 +119,11 @@ def to_moment(value: Moment, zone: tzinfo) -> datetime:
     return datetime.combine(value, NOON, tzinfo=zone).astimezone(UTC)
 
 
+def _is_day(value: Moment) -> bool:
+    """Whether a moment of a file is a bare day (a ``datetime`` is a ``date``)."""
+    return not isinstance(value, datetime)
+
+
 class _Viewings:
     """The user's events of one title and the ones this write adds.
 
@@ -130,16 +143,37 @@ class _Viewings:
         self.watched_episodes = {
             episode_id for episode_id, _ in self.known if episode_id is not None
         }
+        self.times: dict[int | None, list[datetime]] = {}
+        for episode_id, watched_at in self.known:
+            self.times.setdefault(episode_id, []).append(watched_at)
         self.rows: list[WatchEvent] = []
         self.existing = 0
 
-    def add(self, episode: Episode | None, when: datetime) -> None:
-        """Queue a viewing unless the user already has it."""
+    def add(
+        self, episode: Episode | None, when: datetime, *, day_only: bool = False
+    ) -> None:
+        """Queue a viewing unless the user already has it.
+
+        Args:
+            episode: The episode watched, None for a movie.
+            when: The moment, in UTC.
+            day_only: The moment is the noon of a bare day. It is then taken as
+                there already when the same movie or episode has a viewing within
+                ``DAY_ONLY_WINDOW`` of it, so importing again after a change of
+                time zone adds nothing. A real moment is matched exactly.
+        """
         episode_id = episode.pk if episode else None
-        if (episode_id, when) in self.known:
+        if (episode_id, when) in self.known or (
+            day_only
+            and any(
+                abs(seen - when) < DAY_ONLY_WINDOW
+                for seen in self.times.get(episode_id, ())
+            )
+        ):
             self.existing += 1
             return
         self.known.add((episode_id, when))
+        self.times.setdefault(episode_id, []).append(when)
         if episode_id is not None:
             self.watched_episodes.add(episode_id)
         self.rows.append(
@@ -246,7 +280,22 @@ class _TitleWriter:
         for value in self.plan.movie_viewings:
             when = self._moment(value)
             if when is not None:
+                self.viewings.add(None, when, day_only=_is_day(value))
+
+    def placeholder_viewings(self) -> None:
+        """Queue the placeholder viewings, if the title has no viewing at all.
+
+        Run after every other kind: a placeholder only stands for a viewing the
+        file does not date, so it is never a rewatch of one the user has.
+        """
+        for value in self.plan.placeholder_viewings:
+            if self.viewings.known:
+                self.viewings.existing += 1
+                continue
+            when = self._moment(value)
+            if when is not None:
                 self.viewings.add(None, when)
+                self.flags['import_dated'] += 1
 
     def episode_viewings(self) -> None:
         """Queue the watched episodes of a show."""
@@ -259,7 +308,7 @@ class _TitleWriter:
             else:
                 when = self._moment(viewing.when)
                 if when is not None:
-                    self.viewings.add(episode, when)
+                    self.viewings.add(episode, when, day_only=_is_day(viewing.when))
 
     def season_marks(self) -> None:
         """Queue a viewing for each aired main episode of a marked season.
@@ -401,6 +450,7 @@ def write_title(
         writer.episode_viewings()
         writer.season_marks()
         writer.anime_parts()
+        writer.placeholder_viewings()
         writer.viewings.save()
         if writer.incomplete():
             writer.flags['incomplete'] += 1

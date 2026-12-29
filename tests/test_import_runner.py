@@ -309,6 +309,164 @@ def test_one_bad_title_does_not_stop_the_rest(
     assert job.counts['entries_added'] == 2
 
 
+def test_one_unexpected_resolve_error_does_not_kill_the_import(
+    alice,
+    fake_clients,
+    mapped_anime,
+    file_bytes,
+    capture_on_commit,
+    monkeypatch,
+    caplog,
+):
+    from imports import runner
+
+    original = runner.resolve
+
+    def odd(entry, clients, language):
+        if entry.key.external_id == '603':
+            raise KeyError('Secret Title')
+        return original(entry, clients, language)
+
+    monkeypatch.setattr(runner, 'resolve', odd)
+
+    job = run(alice, file_bytes, capture_on_commit)
+
+    assert job.state == 'done'
+    assert job.report['lists']['failed'] == [{'name': 'The Matrix', 'reason': 'error'}]
+    assert job.resolved['tmdb_movie:603'] == 'error'
+    assert LibraryEntry.objects.for_user(alice).count() == 2
+    assert not LibraryEntry.objects.for_user(alice).filter(title__kind='movie').exists()
+    # Neither the log line nor its traceback may carry the title.
+    assert 'The Matrix' not in caplog.text
+    assert job.report.get('streak', 0) == 0
+
+
+def test_resolve_errors_do_not_count_toward_the_breaker(
+    alice, fake_clients, capture_on_commit, monkeypatch
+):
+    from imports import runner
+
+    monkeypatch.setattr(limits, 'MAX_CONSECUTIVE_FAILURES', 1)
+
+    def odd(entry, clients, language):
+        raise KeyError('boom')
+
+    monkeypatch.setattr(runner, 'resolve', odd)
+    data = csv_bytes(
+        row(media_id='603', media_type='movie', title='One'),
+        row(media_id='604', media_type='movie', title='Two'),
+    )
+
+    job = run(alice, data, capture_on_commit)
+
+    assert (job.state, job.stop_reason) == ('done', '')
+    assert [item['name'] for item in job.report['lists']['failed']] == ['One', 'Two']
+
+
+def undated_movie() -> bytes:
+    return csv_bytes(
+        row(
+            media_id='603',
+            media_type='movie',
+            title='The Matrix',
+            status='Completed',
+            progressed_at='2024-03-01T10:00:00Z',
+        )
+    )
+
+
+def test_an_undated_completed_movie_is_dated_by_the_import_moment_once(
+    alice, fake_clients, capture_on_commit
+):
+    first = run(alice, undated_movie(), capture_on_commit)
+    second = run(alice, undated_movie(), capture_on_commit)
+
+    [event] = WatchEvent.objects.for_user(alice)
+    assert event.watched_at.isoformat() == '2024-03-01T10:00:00+00:00'
+    assert first.report['lists']['import_dated'] == [
+        {'name': 'The Matrix', 'reason': 'import_dated'}
+    ]
+    assert (second.counts['viewings_added'], second.counts['viewings_existing']) == (
+        0,
+        1,
+    )
+    assert 'import_dated' not in second.report.get('lists', {})
+
+
+def test_an_undated_completed_movie_adds_no_rewatch(
+    alice, fake_clients, capture_on_commit
+):
+    planned = csv_bytes(
+        row(media_id='603', media_type='movie', title='The Matrix', status='Planning')
+    )
+    run(alice, planned, capture_on_commit)
+    matrix = Title.objects.get(original_title='The Matrix (original)')
+    WatchEvent.objects.create(
+        user=alice, title=matrix, watched_at=timezone.now() - timedelta(days=400)
+    )
+
+    job = run(alice, undated_movie(), capture_on_commit)
+
+    assert WatchEvent.objects.for_user(alice).filter(title=matrix).count() == 1
+    assert (job.counts['viewings_added'], job.counts['viewings_existing']) == (0, 1)
+    assert 'import_dated' not in job.report.get('lists', {})
+
+
+def test_a_nul_character_in_a_title_does_not_break_the_import(
+    alice, fake_clients, capture_on_commit
+):
+    data = csv_bytes(
+        row(media_type='movie', title='The\x00 Matrix', media_id='603'),
+        row(source='igdb', media_id='7', media_type='game', title='Ze\x00lda'),
+        row(media_type='movie', title='Nameless\x00', media_id='0'),
+    )
+
+    job = run(alice, data, capture_on_commit)
+
+    assert job.state == 'done'
+    assert job.report['lists']['skipped_type'] == [{'name': 'Zelda', 'reason': 'game'}]
+    assert LibraryEntry.objects.for_user(alice).count() == 1
+
+
+def test_a_crash_logs_the_error_type_and_not_its_message(
+    alice, fake_clients, file_bytes, capture_on_commit, monkeypatch, caplog
+):
+    monkeypatch.setattr('imports.runner.run_import_task', lambda job_id: None)
+    with capture_on_commit():
+        job = start_import(alice, file_bytes, overwrite=False)
+
+    def boom(rows):
+        raise RuntimeError('Secret Title')
+
+    monkeypatch.setattr('imports.runner.build_entries', boom)
+
+    with pytest.raises(RuntimeError):
+        run_import_task.call_local(job.pk)
+
+    assert 'RuntimeError' in caplog.text
+    assert 'Secret Title' not in caplog.text
+
+
+def test_a_zero_padded_tmdb_show_id_writes_its_episodes(
+    alice, fake_clients, capture_on_commit
+):
+    data = csv_bytes(
+        row(
+            media_id='01396',
+            media_type='episode',
+            title='Show',
+            season_number='1',
+            episode_number='1',
+            end_date='2024-01-05',
+        )
+    )
+
+    job = run(alice, data, capture_on_commit)
+
+    assert job.counts['viewings_added'] == 1
+    assert 'incomplete' not in job.report.get('lists', {})
+
+
 def test_the_report_lists_what_was_lossy(alice, fake_clients, capture_on_commit):
     long_note = 'x' * 6000
     data = csv_bytes(
@@ -574,6 +732,16 @@ def test_report_add_caps_the_lists(monkeypatch):
         },
         'more': {'unmatched': 2},
     }
+
+
+def test_report_add_cuts_long_text():
+    data: dict = {}
+
+    report.add(data, 'unmatched', 'n' * 5000, 'r' * 5000)
+
+    [item] = data['lists']['unmatched']
+    assert (len(item['name']), len(item['reason'])) == (200, 200)
+    assert item['name'] == 'n' * 200
 
 
 def test_report_bump_counts():

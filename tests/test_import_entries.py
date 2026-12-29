@@ -1,4 +1,5 @@
-from datetime import UTC, datetime
+import time
+from datetime import UTC, date, datetime
 
 from import_helpers import csv_bytes, row
 from imports.entries import (
@@ -102,8 +103,10 @@ def test_movie_without_any_date_uses_import_time():
             progressed_at='2026-06-21T10:00:00Z',
         )
     )
-    assert plan.movie_viewings == [datetime(2026, 6, 21, 10, tzinfo=UTC)]
-    assert plan.flags == {'import_dated'}
+    # Only a placeholder: it is written when the title has no other viewing.
+    assert plan.movie_viewings == []
+    assert plan.placeholder_viewings == [datetime(2026, 6, 21, 10, tzinfo=UTC)]
+    assert plan.flags == set()
 
 
 def test_completed_movie_without_any_moment_is_flagged():
@@ -393,3 +396,69 @@ def test_planned_movie_with_an_end_date_still_has_a_viewing():
     )
     assert plan.status == 'planned'
     assert plan.movie_viewings == [at(6)]
+
+
+def test_a_zero_padded_show_id_is_the_show_the_resolver_finds():
+    [plan] = plans(
+        row(
+            media_id='01396',
+            media_type='episode',
+            title='Show',
+            season_number='1',
+            episode_number='1',
+            end_date='2024-01-05',
+        ),
+        row(
+            media_id='01396',
+            media_type='season',
+            title='Show',
+            season_number='2',
+            status='Completed',
+            end_date='2024-02-05',
+        ),
+    )
+
+    assert plan.key == Key('tmdb_tv', '01396')
+    assert [v.show for v in plan.episode_viewings] == ['1396']
+    assert [m.show for m in plan.season_marks] == ['1396']
+
+
+def test_planning_many_episode_rows_of_one_show_is_fast():
+    rows = [
+        row(
+            media_id='1396',
+            media_type='episode',
+            title='Long show',
+            season_number=str(number // 1000 + 1),
+            episode_number=str(number % 1000 + 1),
+            end_date='2024-01-05',
+        )
+        for number in range(20_000)
+    ]
+    parsed = parse(csv_bytes(*rows)).rows
+
+    started = time.monotonic()
+    [plan] = build_entries(parsed)
+
+    assert time.monotonic() - started < 2
+    assert len(plan.episode_viewings) == 20_000
+    assert plan.episode_viewings[0] == EpisodeViewing(1, 1, date(2024, 1, 5), '1396')
+    assert plan.episode_viewings[-1].episode == 1000
+    assert plan.episode_viewings[-1].season == 20
+
+
+def test_repeated_rows_are_planned_once_in_order():
+    [plan] = plans(
+        *(
+            row(
+                media_id='1396',
+                media_type='episode',
+                season_number=str(season),
+                episode_number='1',
+                end_date='2024-01-05',
+            )
+            for season in (2, 1, 2, 1)
+        )
+    )
+
+    assert [v.season for v in plan.episode_viewings] == [2, 1]

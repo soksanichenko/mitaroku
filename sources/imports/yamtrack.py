@@ -18,6 +18,9 @@ logger = logging.getLogger(__name__)
 PLAIN_NUMBER = re.compile(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)')
 MAX_NUMBER_LENGTH = 32
 MAX_COUNT = 100_000
+# Our export prefixes an apostrophe to a cell that starts with one of these (see
+# ``exports.csv_safe``); reading takes it off again so a round trip is exact.
+FORMULA_STARTS = ('=', '+', '-', '@', '\t', '\r')
 TRACKED_KINDS = frozenset({'movie', 'tv', 'season', 'episode', 'anime'})
 REQUIRED_COLUMNS = (
     'media_id',
@@ -111,6 +114,12 @@ def _read_row(cells: dict[str, str | None], line: int) -> Row:
     def cell(name: str) -> str:
         return (cells.get(name) or '').strip()
 
+    def unescaped(text: str) -> str:
+        """Take off the apostrophe our export puts before a formula-like cell."""
+        if text[:1] == "'" and text[1:2] in FORMULA_STARTS:
+            return text[1:]
+        return text
+
     end = None
     bad_date = False
     if cell('end_date'):
@@ -122,12 +131,12 @@ def _read_row(cells: dict[str, str | None], line: int) -> Row:
         media_type=cell('media_type').lower(),
         source=cell('source').lower(),
         media_id=cell('media_id'),
-        title=cell('title'),
+        title=unescaped(cell('title')).strip(),
         season=_parse_int(cell('season_number')),
         episode=_parse_int(cell('episode_number')),
         score=_parse_score(cell('score')),
         status=STATUSES.get(cell('status'), ''),
-        note=cells.get('notes') or '',
+        note=unescaped(cells.get('notes') or ''),
         progress=_parse_int(cell('progress')) or 0,
         end=end,
         imported_at=imported_at if isinstance(imported_at, datetime) else None,
@@ -153,7 +162,8 @@ def parse(data: bytes) -> ParsedFile:
             is not valid CSV or has more than ``limits.MAX_ROWS`` data rows.
     """
     try:
-        text = data.decode('utf-8-sig')
+        # PostgreSQL cannot store a NUL in text or JSON.
+        text = data.decode('utf-8-sig').replace('\x00', '')
     except UnicodeDecodeError as exc:
         raise FormatError('The file is not UTF-8 text.') from exc
 

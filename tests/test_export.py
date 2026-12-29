@@ -321,13 +321,16 @@ def test_round_trip(alice):
     assert not any(plan.flags for plan in plans.values())
 
 
-def test_round_trip_only_prefixes_a_formula_note_with_an_apostrophe(alice):
+def test_round_trip_keeps_formula_like_notes_exactly(alice):
     movie_of(alice, note='=1+1')
+    show_of(alice, watched=1, note='- good film')
 
     data = yamtrack.dumps(alice, now=NOW).encode()
 
-    (plan,) = build_entries(importer.parse(data).rows)
-    assert plan.note == "'=1+1"
+    # The file holds the protected form; reading takes the protection off again.
+    assert "'=1+1" in data.decode() and "'- good film" in data.decode()
+    notes = {plan.kind: plan.note for plan in build_entries(importer.parse(data).rows)}
+    assert notes == {'movie': '=1+1', 'tv': '- good film'}
 
 
 def count_queries(user, build):

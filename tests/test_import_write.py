@@ -19,6 +19,7 @@ pytestmark = pytest.mark.django_db
 
 NOW = datetime(2026, 10, 19, 12, 0, tzinfo=UTC)
 LONG_AGO = datetime(2024, 1, 5, 20, 0, tzinfo=UTC)
+PLACEHOLDER = datetime(2026, 6, 21, 10, 0, tzinfo=UTC)
 
 
 def plan(kind: str = 'tv', **fields) -> EntryPlan:
@@ -77,6 +78,7 @@ def test_merge_concatenates_what_the_entries_carry():
     b = plan(
         season_marks=[SeasonMark(2, LONG_AGO)],
         anime_parts=[AnimePart('5', 2, LONG_AGO)],
+        placeholder_viewings=[PLACEHOLDER],
         flags={'import_dated'},
     )
     merged = merge([a, b])
@@ -84,6 +86,7 @@ def test_merge_concatenates_what_the_entries_carry():
     assert merged.episode_viewings == [EpisodeViewing(1, 1, LONG_AGO)]
     assert merged.season_marks == [SeasonMark(2, LONG_AGO)]
     assert merged.anime_parts == [AnimePart('5', 2, LONG_AGO)]
+    assert merged.placeholder_viewings == [PLACEHOLDER]
     assert merged.flags == {'bad_date', 'import_dated'}
     assert merge([a]) is a
 
@@ -177,6 +180,124 @@ def test_movie_viewings_date_only_uses_the_users_zone(alice, synced_movie):
     [event] = events(alice, synced_movie)
     assert event.episode_id is None
     assert event.watched_at == datetime(2024, 2, 9, 9, 0, tzinfo=UTC)
+
+
+def test_a_date_only_movie_viewing_is_not_added_again_after_a_zone_change(
+    alice, synced_movie
+):
+    entry_plan = plan('movie', movie_viewings=[date(2024, 2, 9)])
+    first = write(alice, synced_movie, entry_plan)
+    alice.profile.timezone = 'Europe/Moscow'
+    alice.profile.save()
+
+    second = write(alice, synced_movie, entry_plan)
+
+    assert (first.viewings_added, second.viewings_added) == (1, 0)
+    assert second.viewings_existing == 1
+    assert events(alice, synced_movie).count() == 1
+
+
+def test_a_date_only_episode_viewing_is_not_added_again_after_a_zone_change(
+    alice, synced_show
+):
+    entry_plan = plan(episode_viewings=[EpisodeViewing(1, 1, date(2024, 2, 9))])
+    write(alice, synced_show, entry_plan)
+    alice.profile.timezone = 'Europe/Moscow'
+    alice.profile.save()
+
+    second = write(alice, synced_show, entry_plan)
+
+    assert second.viewings_added == 0
+    assert second.viewings_existing == 1
+    assert events(alice, synced_show).count() == 1
+
+
+def test_a_date_only_viewing_next_to_an_exact_one_of_the_day_is_existing(
+    alice, synced_movie
+):
+    write(
+        alice,
+        synced_movie,
+        plan('movie', movie_viewings=[datetime(2024, 2, 9, 20, 0, tzinfo=UTC)]),
+    )
+
+    result = write(
+        alice, synced_movie, plan('movie', movie_viewings=[date(2024, 2, 9)])
+    )
+
+    assert (result.viewings_added, result.viewings_existing) == (0, 1)
+
+
+def test_date_only_viewings_of_consecutive_days_are_two_viewings(alice, synced_movie):
+    entry_plan = plan('movie', movie_viewings=[date(2024, 2, 9), date(2024, 2, 10)])
+    write(alice, synced_movie, entry_plan)
+    alice.profile.timezone = 'Europe/Moscow'
+    alice.profile.save()
+
+    result = write(alice, synced_movie, entry_plan)
+
+    assert events(alice, synced_movie).count() == 2
+    assert (result.viewings_added, result.viewings_existing) == (0, 2)
+
+
+def test_exact_moments_are_still_matched_by_the_exact_instant(alice, synced_movie):
+    first = datetime(2024, 2, 9, 20, 0, tzinfo=UTC)
+    entry_plan = plan('movie', movie_viewings=[first, first + timedelta(hours=1)])
+
+    result = write(alice, synced_movie, entry_plan)
+
+    assert result.viewings_added == 2
+
+
+def test_a_placeholder_viewing_is_written_for_a_title_with_none(alice, synced_movie):
+    entry_plan = plan('movie', status='completed', placeholder_viewings=[PLACEHOLDER])
+
+    result = write(alice, synced_movie, entry_plan)
+
+    assert result.viewings_added == 1
+    assert result.flags == {'import_dated': 1}
+    [event] = events(alice, synced_movie)
+    assert event.watched_at == PLACEHOLDER
+
+
+def test_a_placeholder_viewing_is_no_rewatch_of_an_existing_viewing(
+    alice, synced_movie
+):
+    WatchEvent.objects.create(user=alice, title=synced_movie, watched_at=LONG_AGO)
+    entry_plan = plan('movie', status='completed', placeholder_viewings=[PLACEHOLDER])
+
+    result = write(alice, synced_movie, entry_plan)
+
+    assert (result.viewings_added, result.viewings_existing) == (0, 1)
+    assert result.flags == {}
+    assert events(alice, synced_movie).count() == 1
+
+
+def test_a_placeholder_viewing_is_no_rewatch_of_a_viewing_of_the_same_plan(
+    alice, synced_movie
+):
+    entry_plan = plan(
+        'movie',
+        status='completed',
+        movie_viewings=[LONG_AGO],
+        placeholder_viewings=[PLACEHOLDER],
+    )
+
+    result = write(alice, synced_movie, entry_plan)
+
+    assert (result.viewings_added, result.viewings_existing) == (1, 1)
+    [event] = events(alice, synced_movie)
+    assert event.watched_at == LONG_AGO
+
+
+def test_a_placeholder_viewing_is_written_once(alice, synced_movie):
+    entry_plan = plan('movie', status='completed', placeholder_viewings=[PLACEHOLDER])
+
+    write(alice, synced_movie, entry_plan)
+    second = write(alice, synced_movie, entry_plan)
+
+    assert (second.viewings_added, second.viewings_existing) == (0, 1)
+    assert events(alice, synced_movie).count() == 1
 
 
 def test_second_write_adds_nothing(alice, synced_movie, synced_show):
