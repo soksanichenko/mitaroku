@@ -1,0 +1,338 @@
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+from catalog.models import Episode, Season
+from imports.entries import (
+    NOTE_LIMIT,
+    AnimePart,
+    EntryPlan,
+    EpisodeViewing,
+    Key,
+    SeasonMark,
+)
+from imports.write import merge, write_title
+from providers.models import AnimeMapping
+from tracking.models import LibraryEntry, WatchEvent
+from tracking_helpers import TODAY, make_ova_first_anime, make_show
+
+pytestmark = pytest.mark.django_db
+
+NOW = datetime(2026, 10, 19, 12, 0, tzinfo=UTC)
+LONG_AGO = datetime(2024, 1, 5, 20, 0, tzinfo=UTC)
+
+
+def plan(kind: str = 'tv', **fields) -> EntryPlan:
+    values = {
+        'key': Key('tmdb_tv', '1396'),
+        'kind': kind,
+        'name': 'Name',
+        'status': 'watching',
+        'score': 0,
+        'note': '',
+    }
+    values.update(fields)
+    return EntryPlan(**values)
+
+
+def write(user, title, entry_plan, overwrite=False):
+    return write_title(
+        user, title, entry_plan, overwrite=overwrite, now=NOW, today=TODAY
+    )
+
+
+def events(user, title):
+    return WatchEvent.objects.for_user(user).filter(title=title)
+
+
+def entry_of(user, title):
+    return LibraryEntry.objects.for_user(user).get(title=title)
+
+
+def test_merge_status_score_notes():
+    merged = merge(
+        [
+            plan(status='completed', score=8, note='first'),
+            plan(status='planned', score=9, note='second'),
+            plan(status='planned', score=0, note='first'),
+        ]
+    )
+    assert merged.status == 'watching'
+    assert merged.score == 9  # 8.5 rounds half up, the unrated entry is ignored
+    assert merged.note == 'first\n\nsecond'
+
+    assert merge([plan(score=0), plan(score=0)]).score == 0
+    assert merge([plan(note='same'), plan(note='same')]).note == 'same'
+
+    cut = merge([plan(note='a' * 3000), plan(note='b' * 2001)])
+    assert len(cut.note) == NOTE_LIMIT
+    assert 'note_cut' in cut.flags
+
+
+def test_merge_concatenates_what_the_entries_carry():
+    a = plan(
+        movie_viewings=[LONG_AGO],
+        episode_viewings=[EpisodeViewing(1, 1, LONG_AGO)],
+        flags={'bad_date'},
+    )
+    b = plan(
+        season_marks=[SeasonMark(2, LONG_AGO)],
+        anime_parts=[AnimePart('5', 2, LONG_AGO)],
+        flags={'import_dated'},
+    )
+    merged = merge([a, b])
+    assert merged.movie_viewings == [LONG_AGO]
+    assert merged.episode_viewings == [EpisodeViewing(1, 1, LONG_AGO)]
+    assert merged.season_marks == [SeasonMark(2, LONG_AGO)]
+    assert merged.anime_parts == [AnimePart('5', 2, LONG_AGO)]
+    assert merged.flags == {'bad_date', 'import_dated'}
+    assert merge([a]) is a
+
+
+def test_merge_all_same_status_keeps_it():
+    assert merge([plan(status='completed'), plan(status='completed')]).status == (
+        'completed'
+    )
+
+
+def test_new_entry_is_created_as_in_the_file(alice, synced_show):
+    result = write(
+        alice,
+        synced_show,
+        plan(
+            status='planned',
+            score=7,
+            note='hello',
+            episode_viewings=[EpisodeViewing(1, 1, LONG_AGO)],
+        ),
+    )
+    entry = entry_of(alice, synced_show)
+    assert result.entry == 'added'
+    assert (entry.status, entry.score, entry.note) == ('planned', 7, 'hello')
+    assert result.viewings_added == 1
+
+
+def test_empty_status_becomes_watching(alice, synced_movie):
+    write(alice, synced_movie, plan('movie', status=''))
+    assert entry_of(alice, synced_movie).status == 'watching'
+
+
+def test_existing_entry_wins_without_overwrite(alice, synced_show):
+    LibraryEntry.objects.create(
+        user=alice, title=synced_show, status='dropped', score=3
+    )
+    result = write(
+        alice,
+        synced_show,
+        plan(
+            status='completed',
+            score=9,
+            note='new',
+            episode_viewings=[EpisodeViewing(1, 1, LONG_AGO)],
+        ),
+    )
+    entry = entry_of(alice, synced_show)
+    assert result.entry == 'kept'
+    assert (entry.status, entry.score, entry.note) == ('dropped', 3, '')
+    assert result.viewings_added == 1
+
+
+def test_overwrite_replaces_but_never_erases(alice, synced_show):
+    LibraryEntry.objects.create(
+        user=alice, title=synced_show, status='dropped', score=3, note='mine'
+    )
+    result = write(
+        alice, synced_show, plan(status='completed', score=0, note=''), overwrite=True
+    )
+    entry = entry_of(alice, synced_show)
+    assert result.entry == 'overwritten'
+    assert (entry.status, entry.score, entry.note) == ('completed', 3, 'mine')
+
+    write(
+        alice,
+        synced_show,
+        plan(status='', score=6, note='theirs'),
+        overwrite=True,
+    )
+    entry = entry_of(alice, synced_show)
+    assert (entry.status, entry.score, entry.note) == ('completed', 6, 'theirs')
+
+
+def test_other_users_data_is_untouched(alice, bob, synced_show):
+    LibraryEntry.objects.create(user=bob, title=synced_show, status='dropped', score=2)
+    write(
+        alice,
+        synced_show,
+        plan(episode_viewings=[EpisodeViewing(1, 1, LONG_AGO)]),
+        overwrite=True,
+    )
+    assert entry_of(bob, synced_show).status == 'dropped'
+    assert not events(bob, synced_show).exists()
+    assert events(alice, synced_show).count() == 1
+
+
+def test_movie_viewings_date_only_uses_the_users_zone(alice, synced_movie):
+    alice.profile.timezone = 'Europe/Moscow'
+    alice.profile.save()
+    write(alice, synced_movie, plan('movie', movie_viewings=[date(2024, 2, 9)]))
+    [event] = events(alice, synced_movie)
+    assert event.episode_id is None
+    assert event.watched_at == datetime(2024, 2, 9, 9, 0, tzinfo=UTC)
+
+
+def test_second_write_adds_nothing(alice, synced_movie, synced_show):
+    movie_plan = plan(
+        'movie',
+        movie_viewings=[LONG_AGO, date(2024, 2, 9), LONG_AGO + timedelta(days=1)],
+    )
+    show_plan = plan(
+        episode_viewings=[
+            EpisodeViewing(1, 1, LONG_AGO),
+            EpisodeViewing(1, 1, LONG_AGO + timedelta(days=9)),
+            EpisodeViewing(1, 2, LONG_AGO),
+        ],
+        season_marks=[SeasonMark(1, date(2025, 3, 1))],
+    )
+    for title, entry_plan in ((synced_movie, movie_plan), (synced_show, show_plan)):
+        first = write(alice, title, entry_plan)
+        count = events(alice, title).count()
+        second = write(alice, title, entry_plan)
+        assert first.viewings_added == count
+        assert second.viewings_added == 0
+        # The show's plan has three viewings and a mark over three aired episodes.
+        assert second.viewings_existing == (6 if title is synced_show else count)
+        assert events(alice, title).count() == count
+        assert second.entry == 'kept'
+
+
+def test_future_and_unaired_are_skipped(alice, synced_show, synced_movie):
+    unaired = Episode.objects.get(season__title=synced_show, season__number=1, number=4)
+    result = write(
+        alice,
+        synced_show,
+        plan(
+            episode_viewings=[
+                EpisodeViewing(1, 1, datetime(2027, 1, 1, tzinfo=UTC)),
+                EpisodeViewing(1, unaired.number, LONG_AGO),
+                EpisodeViewing(1, 5, LONG_AGO),
+            ]
+        ),
+    )
+    assert result.viewings_added == 0
+    assert result.flags == {'future': 1, 'not_aired': 2}
+    assert not events(alice, synced_show).exists()
+
+    movie = write(alice, synced_movie, plan('movie', movie_viewings=[date(2027, 1, 1)]))
+    assert movie.flags == {'future': 1}
+
+
+def test_episode_lookup_by_tmdb_numbers(alice, synced_show):
+    second = Episode.objects.get(season__title=synced_show, season__number=1, number=2)
+    Episode.objects.filter(pk=second.pk).update(
+        tmdb_season_number=4, tmdb_episode_number=11
+    )
+    result = write(
+        alice,
+        synced_show,
+        plan(
+            episode_viewings=[
+                EpisodeViewing(4, 11, LONG_AGO),
+                EpisodeViewing(4, 99, LONG_AGO),
+            ]
+        ),
+    )
+    assert result.viewings_added == 1
+    assert result.flags == {'episode_not_found': 1}
+    assert events(alice, synced_show).get().episode_id == second.pk
+
+
+def test_episode_lookup_falls_back_to_catalog_numbers(alice, synced_show):
+    result = write(
+        alice, synced_show, plan(episode_viewings=[EpisodeViewing(1, 3, LONG_AGO)])
+    )
+    assert result.viewings_added == 1
+    assert events(alice, synced_show).get().episode.number == 3
+
+
+def test_season_mark_marks_aired_episodes(alice, synced_show):
+    first = Episode.objects.get(season__title=synced_show, season__number=1, number=1)
+    earlier = LONG_AGO - timedelta(days=30)
+    WatchEvent.objects.create(
+        user=alice, title=synced_show, episode=first, watched_at=earlier
+    )
+    when = date(2025, 3, 1)
+    result = write(alice, synced_show, plan(season_marks=[SeasonMark(1, when)]))
+    numbers = {
+        (e.episode.season.number, e.episode.number) for e in events(alice, synced_show)
+    }
+    # Three episodes aired; the extra season is not part of season 1.
+    assert numbers == {(1, 1), (1, 2), (1, 3)}
+    assert result.viewings_added == 2
+    assert result.viewings_existing == 1
+    assert events(alice, synced_show).filter(episode=first).count() == 1
+
+
+def test_anime_progress_marks_the_first_n_episodes(alice):
+    title = make_ova_first_anime()
+    Season.objects.filter(title=title, number=2).update(anilist_id=71)
+    AnimeMapping.objects.create(anilist_id=71, mal_id=5114)
+    result = write(
+        alice,
+        title,
+        plan(
+            'anime',
+            key=Key('mal', '5114'),
+            anime_parts=[AnimePart('5114', 2, LONG_AGO), AnimePart('999', 3, LONG_AGO)],
+        ),
+    )
+    marked = events(alice, title)
+    assert sorted(e.episode.number for e in marked) == [1, 2]
+    assert {e.episode.season.number for e in marked} == {2}
+    assert {e.watched_at for e in marked} == {LONG_AGO}
+    assert result.viewings_added == 2
+    assert result.flags == {'anime_season_not_found': 1}
+
+
+def test_anime_part_without_a_moment_writes_nothing(alice):
+    title = make_ova_first_anime()
+    Season.objects.filter(title=title, number=2).update(anilist_id=71)
+    AnimeMapping.objects.create(anilist_id=71, mal_id=5114)
+    result = write(
+        alice,
+        title,
+        plan('anime', key=Key('mal', '5114'), anime_parts=[AnimePart('5114', 2, None)]),
+    )
+    assert result.flags == {'bad_date': 1}
+    assert not events(alice, title).exists()
+
+
+def test_incomplete_flag(alice):
+    title, _, _ = make_show(dated=(-30, -23, -16))
+    first = plan(status='completed', episode_viewings=[EpisodeViewing(1, 1, LONG_AGO)])
+    assert write(alice, title, first).flags == {'incomplete': 1}
+
+    rest = plan(
+        status='completed',
+        episode_viewings=[
+            EpisodeViewing(1, 2, LONG_AGO),
+            EpisodeViewing(1, 3, LONG_AGO),
+        ],
+    )
+    assert write(alice, title, rest).flags == {}
+
+    other, _, _ = make_show('Other', dated=(-30, -23))
+    assert write(alice, other, plan(status='planned')).flags == {}
+
+
+def test_failure_rolls_back_the_title(alice, synced_show, monkeypatch):
+    def boom(*args, **kwargs):
+        raise RuntimeError('database went away')
+
+    monkeypatch.setattr(WatchEvent.objects, 'bulk_create', boom)
+    with pytest.raises(RuntimeError):
+        write(
+            alice,
+            synced_show,
+            plan(episode_viewings=[EpisodeViewing(1, 1, LONG_AGO)]),
+        )
+    assert not LibraryEntry.objects.for_user(alice).filter(title=synced_show).exists()
+    assert not events(alice, synced_show).exists()
