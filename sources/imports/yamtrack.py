@@ -3,8 +3,9 @@
 import csv
 import io
 import logging
+import re
 from datetime import UTC, date, datetime
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal
 
 from tracking.models import LibraryEntry
 
@@ -13,6 +14,10 @@ from .records import Moment, ParsedFile, Row, Skipped
 
 logger = logging.getLogger(__name__)
 
+# Numeric cells are validated as text first: Decimal accepts NaN and huge exponents.
+PLAIN_NUMBER = re.compile(r'[+-]?(?:\d+(?:\.\d*)?|\.\d+)')
+MAX_NUMBER_LENGTH = 32
+MAX_COUNT = 100_000
 TRACKED_KINDS = frozenset({'movie', 'tv', 'season', 'episode', 'anime'})
 REQUIRED_COLUMNS = (
     'media_id',
@@ -63,21 +68,41 @@ def _parse_moment(value: str) -> Moment | None:
     return moment.astimezone(UTC)
 
 
+def _plain_number(value: str) -> Decimal | None:
+    """Read plain decimal text; ``None`` for anything else.
+
+    Exponents, ``NaN``, ``Infinity`` and over-long digit strings are refused before
+    any conversion, so a hostile cell can neither raise nor take long.
+    """
+    if len(value) > MAX_NUMBER_LENGTH or not PLAIN_NUMBER.fullmatch(value):
+        return None
+    return Decimal(value)
+
+
 def _parse_score(value: str) -> int:
-    """Round a Yamtrack score (``8.0``) half up to a whole number from 0 to 10."""
-    try:
-        score = Decimal(value).quantize(Decimal(1), rounding=ROUND_HALF_UP)
-    except InvalidOperation:
+    """Round a Yamtrack score (``8.0``) half up to a whole number from 0 to 10.
+
+    A cell that is not a plain number scores 0 (unrated).
+    """
+    number = _plain_number(value)
+    if number is None:
         return 0
-    return max(0, min(10, int(score)))
+    # Clamp first: quantize raises when the result needs more than 28 digits.
+    number = max(Decimal(0), min(Decimal(10), number))
+    return int(number.quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
 def _parse_int(value: str) -> int | None:
-    """Read a whole number cell, tolerating ``2.0``; ``None`` if it is not one."""
-    try:
-        return int(Decimal(value))
-    except (InvalidOperation, ValueError):
+    """Read a whole number cell, tolerating ``2.0``.
+
+    Returns:
+        The number, or ``None`` if the cell is not a plain number from 0 to
+        ``MAX_COUNT``.
+    """
+    number = _plain_number(value)
+    if number is None or not 0 <= number <= MAX_COUNT:
         return None
+    return int(number)
 
 
 def _read_row(cells: dict[str, str | None], line: int) -> Row:

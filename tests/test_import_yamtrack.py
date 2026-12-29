@@ -1,3 +1,4 @@
+import time
 from datetime import UTC, date, datetime
 
 import pytest
@@ -170,3 +171,43 @@ def test_row_cap(monkeypatch):
     assert len(parse(csv_bytes(*rows[:3])).rows) == 3
     with pytest.raises(FormatError):
         parse(csv_bytes(*rows))
+
+
+HOSTILE_NUMBERS = [
+    'NaN',
+    'sNaN',
+    'Infinity',
+    '-Infinity',
+    'inf',
+    '1e5000000',
+    '1e50000',
+    '9' * 5000,
+    '-1',
+    '1_0',
+]
+
+
+@pytest.mark.parametrize(
+    'column', ['score', 'progress', 'season_number', 'episode_number']
+)
+@pytest.mark.parametrize('value', HOSTILE_NUMBERS)
+def test_hostile_numbers_fall_back(column, value):
+    started = time.monotonic()
+    parsed = one(**{column: value})
+    assert time.monotonic() - started < 1
+    assert (parsed.score, parsed.progress, parsed.season, parsed.episode) == (
+        0,
+        0,
+        None,
+        None,
+    )
+
+
+def test_numbers_in_range_are_kept():
+    parsed = one(score='10.0', progress='100000', season_number='3.0')
+    assert (parsed.score, parsed.progress, parsed.season) == (10, 100000, 3)
+    assert one(score='15').score == 10
+    assert one(score='9' * 30).score == 10
+    assert one(score='-3').score == 0
+    assert one(score='0.' + '9' * 30).score == 1
+    assert one(progress='100001').progress == 0
