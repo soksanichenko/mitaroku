@@ -23,6 +23,12 @@ quote-style = "single"
 DJANGO_SETTINGS_MODULE = "mitaroku.settings"
 pythonpath = ["sources"]
 testpaths = ["tests"]
+filterwarnings = [
+  "ignore:No directory at:UserWarning:django.core.handlers.base",
+]
+markers = [
+  "manifest: renders pages against the built static manifest (no plain-storage override)",
+]
 env = [
   "D:MITAROKU_CONFIG=tests/no-such-config.yaml",
   "D:MITAROKU_SECRET_KEY=test-secret-key-not-for-production",
