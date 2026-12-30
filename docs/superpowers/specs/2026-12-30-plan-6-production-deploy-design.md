@@ -73,13 +73,14 @@ My calls (the owner reads these in the document):
 
 - **WhiteNoise** with the manifest storage serves `/static/`; `collectstatic` runs at
   image build, so hashed file names make cache purging unnecessary.
-- **gunicorn** with the sync worker class, 2 workers, bound to port 8870 inside the
+- **gunicorn** with the `gthread` worker class (2 workers, 4 threads each), bound to port 8870 inside the
   container (the port is a role default, free of the neighbours' ports).
-- **Redis**: a container of its own (`mitaroku-redis`, `noeviction`, AOF on, a password,
-  a 128 MB cap), deployed by the mitaroku role (see "Changes during implementation"). The shared Redis is `allkeys-lru`
+- **Redis**: a container of its own (`mitaroku-redis`, `volatile-lru`, AOF on, a password,
+  a 512 MB cap), deployed by the mitaroku role (see "Changes during implementation"). The shared Redis is `allkeys-lru`
   with 256 MB, which may drop queue entries and the Telegram offset. The Huey queue
-  and the poll offset are the only things stored there that must not vanish; the
-  provider cache is a cache and may be lost.
+  and the poll offset (no TTL) are the only things stored there that must not vanish;
+  the provider cache (every key has a TTL) is a cache and may be lost, and
+  `volatile-lru` evicts only keys with a TTL.
 - **`trusted_proxies`** (owner's choice, option B of the builder check): a small
   dedicated Docker network, `mitaroku-edge`, joined only by nginx and the `web`
   container. `trusted_proxies` is that network's subnet, read from Docker at deploy
@@ -184,10 +185,18 @@ is the default.
 1. Create the secrets in Infisical (before the first run).
 2. Merge the `infra` and portal changes and deploy them (domain and certificate, the
    `mitaroku-edge` network, DB user).
+   Run infra's `playbooks/nginx-certbot.yml` (its `docker` role runs before `nginx`, so
+   the network exists when nginx is recreated with it) and `playbooks/postgresql.yml`;
+   a standalone `playbooks/nginx.yml` before the network exists fails with "network not
+   found".
 3. Create the Semaphore template and schedule.
-4. First deploy of mitaroku; check `/healthz/` from inside the container (through
-   nginx it is gated), then sign in through the portal.
-5. Run the import of the owner's Yamtrack file from the page (the real migration).
+4. First deploy of mitaroku (it registers the service with the portal).
+5. In the portal's admin (`/admin/services`) grant the owner and the intended members
+   access to `mitaroku`: registration only creates the service, and `/auth` answers 403
+   until a `ServiceAccess` grant exists.
+6. Check `/healthz/` from inside the container (through nginx it is gated), then sign
+   in through the portal.
+7. Run the import of the owner's Yamtrack file from the page (the real migration).
 
 ## 9. Testing and verification
 
@@ -203,7 +212,7 @@ is the default.
 
 ## 10. Left to the builder
 
-File names inside the role; gunicorn tuning beyond the two workers; the exact Infisical
+File names inside the role; gunicorn tuning beyond two workers with four threads each; the exact Infisical
 secret names (match the style in `hotline-listing`); the format of the health check
 (`docker_container` healthcheck against `/healthz/`); the order of tasks inside the role.
 
@@ -224,3 +233,16 @@ secret names (match the style in `hotline-listing`); the format of the health ch
 - The image build uses `force_source: true`, and the containers carry a label with the
   checksum of their config, so a failed run cannot leave old code or config running.
 - The `tmpfs` for `/tmp` stays 64m.
+- Redis uses `volatile-lru` with a 512 MB cap, not `noeviction` with 128 MB: the provider
+  cache (`providers/http.py` writes every response twice, with TTLs of 6 h and 7 days)
+  lives in the same Redis as the Huey queue and the poll offset, so a library import
+  would fill a `noeviction` Redis and fail every write, queueing the next chunk
+  included. Only keys with a TTL (the cache) are evicted.
+- gunicorn uses `gthread` (2 workers x 4 threads), not sync workers: Search and Browse
+  call providers inside the request (up to 30 s per attempt), which would hit the sync
+  timeout and stall the site. nginx still cuts requests at 60 s.
+- The worker runs `run_huey --graceful-signal TERM` and its container has
+  `stop_timeout: 120`: Docker's SIGTERM would otherwise interrupt a running import
+  chunk (about a minute) and kill the worker after 10 s.
+- The `migrate` container task has `recreate: true`, and the role asserts that
+  `mitaroku_domain` is set before anything else.

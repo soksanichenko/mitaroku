@@ -316,9 +316,11 @@ The Export page offers two files, and says on the page what each one loses:
 Production runs at `https://mitaroku.zelgray.work` on the VDS. One image is built from
 `sources/` on the VDS by the Ansible role in `ansible/roles/mitaroku` (its README lists
 every variable and task) and runs as three long-lived containers: `mitaroku-web`
-(gunicorn, port 8870), `mitaroku-worker` (`run_huey`, exactly one, because it also polls
-Telegram) and `mitaroku-redis` (a Redis of its own with `noeviction` and AOF, so the
-Huey queue and the Telegram poll offset are never evicted). A one-off migrate container
+(gunicorn, 2 workers with 4 threads each, port 8870), `mitaroku-worker` (`run_huey`,
+exactly one, because it also polls Telegram) and `mitaroku-redis` (a Redis of its own
+with AOF and a 512 MB cap; its policy is `volatile-lru`, so a full Redis evicts only
+keys with a TTL, the provider cache, and never the Huey queue or the Telegram poll
+offset). A one-off migrate container
 runs before web and worker are touched, so a failed migration stops the deploy with the
 old containers still up; a one-off `refresh-mapping` run follows them and only warns on
 failure. WhiteNoise serves the static files that `collectstatic` collected during the
@@ -344,13 +346,22 @@ it).
    `mitaroku_telegram_bot_username` is set (Telegram is off by default).
 2. Merge and apply the `infra` change: `mitaroku.zelgray.work` in `host_domains`, the
    `mitaroku-edge` network created by the `docker` role and added to the VDS
-   `nginx_networks`, and the `mitaroku` PostgreSQL user and database. The deploy fails
-   with a clear message while the network does not exist.
+   `nginx_networks`, and the `mitaroku` PostgreSQL user and database. Run, from infra's
+   `ansible/`, `playbooks/nginx-certbot.yml` (its `docker` role runs before `nginx`, so
+   the network exists when nginx is recreated with it) and `playbooks/postgresql.yml`.
+   A standalone `playbooks/nginx.yml` before the network exists fails with "network not
+   found". The mitaroku deploy fails with a clear message while the network does not
+   exist.
 3. Merge and apply the portal change: `mitaroku.zelgray.work` in
    `meow_elite_club_portal_gated_domains`.
 4. In Semaphore create the template `mitaroku` with a polling schedule of 5 minutes
    whose `repository_id` is this repository.
-5. Run the first deploy (merge to `main`, or the manual command below). Check that:
+5. Run the first deploy (merge to `main`, or the manual command below). It registers
+   the service with the portal.
+6. In the portal's admin (`https://meow-elite.club/admin/services`) grant yourself and
+   the intended members access to `mitaroku`: registration only creates the service,
+   and `/auth` answers 403 until a `ServiceAccess` grant exists for the user or guild.
+7. Check that:
    - the containers are healthy: `docker inspect --format '{{.State.Health.Status}}'
      mitaroku-web mitaroku-redis`;
    - the site asks for the portal login, and a page loads with its CSS after signing in;
@@ -359,7 +370,7 @@ it).
    - a forged `X-Discord-User-Id` header on `/static/` and on `/email/` logs nobody in;
    - a small import runs to completion;
    - `refresh_mapping` filled the table (the deploy printed no mapping warning).
-6. Import the real Yamtrack file from Settings > Data.
+8. Import the real Yamtrack file from Settings > Data.
 
 ### Manual deploy
 
@@ -378,7 +389,9 @@ The playbook reads the Infisical machine identity from the environment:
 A merge to `main` deploys through Semaphore. Every run rebuilds the image (the layer
 cache keeps an unchanged build cheap), and a changed image or `config.yaml` recreates or
 restarts the containers. `refresh_mapping` also runs on every deploy: it always downloads
-and loads the dataset, so a failure only prints a warning.
+and loads the dataset, so a failure only prints a warning. A deploy restarts the worker
+and Docker gives it up to 2 minutes to finish a running import chunk, so avoid merging
+to `main` during a long import.
 
 ## License
 

@@ -332,7 +332,7 @@ role from the `new-service-repo` and `new-nginx-service` skills.
 Final shape (plan 6, `2026-12-30-plan-6-production-deploy-design.md`): the site lives on
 the subdomain `mitaroku.zelgray.work`. One image runs as `web` (gunicorn) and a single
 `worker`; WhiteNoise serves `/static/`. The Redis is a container of its own
-(`noeviction`, AOF, a password) deployed by the application's Ansible role, not the
+(`volatile-lru`, AOF, a password) deployed by the application's Ansible role, not the
 shared Redis. nginx reaches `web` over the dedicated `mitaroku-edge` network, whose
 subnet is `auth.trusted_proxies`. A merge to `main` deploys through Semaphore.
 

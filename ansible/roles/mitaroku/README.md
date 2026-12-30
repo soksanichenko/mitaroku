@@ -1,16 +1,16 @@
 # mitaroku
 
-Builds the mitaroku Docker image on the target host and runs it as three containers: `web` (gunicorn), a single `worker` (Huey, which also runs the Telegram poll) and a dedicated Redis. It also wires the site into the shared nginx behind the Discord SSO portal and registers it with the portal.
+Builds the mitaroku Docker image on the target host and runs it as three containers: `web` (gunicorn, 2 workers with 4 threads each), a single `worker` (Huey, which also runs the Telegram poll) and a dedicated Redis. It also wires the site into the shared nginx behind the Discord SSO portal and registers it with the portal.
 
 ## What it does
 
-1. Creates the data directory `{{ mitaroku_data_dir }}`.
-2. Deploys `mitaroku-redis`: a mounted `redis.conf` (password, `maxmemory 128mb`, `noeviction`, AOF on), data in `{{ mitaroku_data_dir }}/redis` owned by uid 999, a healthcheck, on the shared `active` network only. A label with the checksum of `redis.conf` recreates the container when an earlier run failed before restarting it.
+1. Checks that `mitaroku_domain` is set, then creates the data directory `{{ mitaroku_data_dir }}`.
+2. Deploys `mitaroku-redis`: a mounted `redis.conf` (password, `maxmemory 512mb`, `maxmemory-policy volatile-lru`, AOF on; the provider cache, whose keys all have a TTL, shares this Redis with the Huey queue and the Telegram poll offset, which have none, so only the cache is ever evicted), data in `{{ mitaroku_data_dir }}/redis` owned by uid 999, a healthcheck, on the shared `active` network only. A label with the checksum of `redis.conf` recreates the container when an earlier run failed before restarting it.
 3. Looks up the edge network `{{ mitaroku_edge_network }}` and **fails with a clear message when it does not exist** — the infra repository creates it. Its IPv4 subnet becomes `auth.trusted_proxies`.
 4. Syncs `sources/` to `{{ mitaroku_data_dir }}/src/` and builds `{{ mitaroku_image }}` (forced on every run: tying the build to the rsync result would skip a build that failed on the previous run and deploy the old image; the layer cache keeps an unchanged build cheap).
 5. Templates `config.yaml` (mode 0600, owned by uid `{{ mitaroku_container_uid }}`; every secret is JSON-quoted).
-6. Runs the one-off migration container. The module fails the task on a non-zero exit, so a failed migration stops the play and the old `web` and `worker` stay up.
-7. Deploys `web` (networks `active` and the edge network with the alias `{{ mitaroku_web_edge_alias }}`, a healthcheck on `/healthz/`) and `worker` (`active` only). Both are read-only, run as a non-root uid with `cap_drop: ALL` and `no-new-privileges`, log to journald and carry `monitoring.critical`. They restart when `config.yaml` changes, and each carries a label with its checksum, so a run that failed before the restart recreates them on the next run.
+6. Runs the one-off migration container (always recreated, so a stopped container left by an interrupted run cannot skip the migration). The module fails the task on a non-zero exit, so a failed migration stops the play and the old `web` and `worker` stay up.
+7. Deploys `web` (networks `active` and the edge network with the alias `{{ mitaroku_web_edge_alias }}`, a healthcheck on `/healthz/`) and `worker` (`active` only; `stop_timeout` `{{ mitaroku_worker_stop_timeout }}` s, and the entrypoint makes SIGTERM Huey's graceful signal, so a deploy lets a running import chunk finish). Both are read-only, run as a non-root uid with `cap_drop: ALL` and `no-new-privileges`, log to journald and carry `monitoring.critical`. They restart when `config.yaml` changes, and each carries a label with its checksum, so a run that failed before the restart recreates them on the next run.
 8. Runs `refresh-mapping` on every deploy. It always downloads and upserts the dataset, even when the table is filled. It is non-fatal: a failure prints a warning and the deploy goes on.
 9. Writes two files for the shared nginx and reloads it (see [nginx and the portal](#nginx-and-the-portal)), then registers the service with the portal.
 
@@ -34,7 +34,7 @@ The domain (`{{ mitaroku_domain }}`) must already be in infra's `host_domains` a
 - `= /internal/zw-auth` also has `client_max_body_size 20m`: nginx applies the limit to the auth subrequest, which carries the original `Content-Length`, so without it the import upload fails with a 500 once the server-level limit is lower than the upload.
 - On gated locations `X-Discord-User-Id`, `-Email`, `-Avatar-Url` and `-Access-Level` come from the portal's reply (`auth_request_set`). On the open locations all four are set to an empty string, which makes nginx drop them, so a client cannot supply them.
 - nginx reaches `web` through `resolver 127.0.0.11` and the alias `{{ mitaroku_web_edge_alias }}` on the edge network, never through the container name: that name also resolves on the shared network, and the connection would not come from `auth.trusted_proxies`.
-- `proxy_request_buffering` stays on, so a slow upload is absorbed by nginx and not by gunicorn's sync worker.
+- `proxy_request_buffering` stays on, so a slow upload is absorbed by nginx and not by a gunicorn thread. nginx still cuts a request at 60 s (its default `proxy_read_timeout`), whatever gunicorn allows.
 - The `Reload nginx` handler runs `nginx -s reload` in `{{ nginx_docker_container_name }}`.
 - The registration task POSTs `slug`, `name` and `url` to `https://meow-elite.club/api/services/register` with the token from Infisical (`meow-elite-club-portal-service-registration-token`, read in the inventory). It runs with `no_log`.
 
@@ -104,7 +104,8 @@ Read in the inventory `group_vars/all.yml`, never in the role:
 | `mitaroku_local_source_dir` | `{{ playbook_dir }}/../..` | Project root on the controller |
 | `mitaroku_redis_container_name` | `mitaroku-redis` | |
 | `mitaroku_redis_image` | `redis:8.12.2-alpine` | Pinned; Renovate keeps it current |
-| `mitaroku_redis_maxmemory` | `128mb` | Redis memory cap (the policy is always `noeviction`) |
+| `mitaroku_redis_maxmemory` | `512mb` | Redis memory cap (the policy is always `volatile-lru`: only keys with a TTL, the provider cache, are evicted) |
+| `mitaroku_worker_stop_timeout` | `120` | Seconds Docker waits after SIGTERM before killing the worker |
 | `mitaroku_edge_network` | `mitaroku-edge` | Network shared by nginx and `web`; created by infra |
 | `mitaroku_web_edge_alias` | `mitaroku-web-edge` | Name nginx uses to reach `web` on the edge network |
 | `mitaroku_nginx_custom_locations_path` | `{{ nginx_confd_path }}/{{ mitaroku_domain }}-custom-locations` | Where `mitaroku.conf` is written (created by infra) |
@@ -135,7 +136,8 @@ Force the containers to be recreated: `-e docker_force_recreate=true`.
 
 ## First run
 
-1. Create the Infisical entries above and deploy infra (database, `mitaroku-edge` network) first.
-2. Run the playbook. The migration runs before `web` and `worker` are touched.
-3. Check the health of the containers: `docker inspect --format '{{.State.Health.Status}}' mitaroku-web mitaroku-redis` (the web check calls `/healthz/` with `Host: mitaroku.zelgray.work`; a request with any other host is refused with 400 by `ALLOWED_HOSTS`).
-4. If the `refresh-mapping` warning appeared, run the playbook again once the network is up; only anime imports depend on the mapping.
+1. Create the Infisical entries above and deploy infra (database, `mitaroku-edge` network) first: `playbooks/nginx-certbot.yml` (its `docker` role runs before `nginx`, so the network exists when nginx is recreated with it) and `playbooks/postgresql.yml`. A standalone `playbooks/nginx.yml` before the network exists fails with "network not found".
+2. Run the playbook. The migration runs before `web` and `worker` are touched, and the service is registered with the portal.
+3. In the portal's admin (`https://meow-elite.club/admin/services`) grant yourself and the intended members access to `mitaroku`. Registration only creates the service; `/auth` answers 403 until a `ServiceAccess` grant exists for the user or guild.
+4. Check the health of the containers: `docker inspect --format '{{.State.Health.Status}}' mitaroku-web mitaroku-redis` (the web check calls `/healthz/` with `Host: mitaroku.zelgray.work`; a request with any other host is refused with 400 by `ALLOWED_HOSTS`).
+5. If the `refresh-mapping` warning appeared, run the playbook again once the network is up; only anime imports depend on the mapping.
