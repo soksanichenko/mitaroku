@@ -75,8 +75,8 @@ My calls (the owner reads these in the document):
   image build, so hashed file names make cache purging unnecessary.
 - **gunicorn** with the sync worker class, 2 workers, bound to port 8870 inside the
   container (the port is a role default, free of the neighbours' ports).
-- **Redis**: a second instance of infra's `redis` role (`redis-mitaroku`,
-  `noeviction`, AOF on, a password, a 128 MB cap). The shared Redis is `allkeys-lru`
+- **Redis**: a container of its own (`mitaroku-redis`, `noeviction`, AOF on, a password,
+  a 128 MB cap), deployed by the mitaroku role (see "Changes during implementation"). The shared Redis is `allkeys-lru`
   with 256 MB, which may drop queue entries and the Telegram offset. The Huey queue
   and the poll offset are the only things stored there that must not vanish; the
   provider cache is a cache and may be lost.
@@ -87,7 +87,7 @@ My calls (the owner reads these in the document):
   joins `active` (it needs Postgres and Redis), so nginx must reach it by an alias that
   exists only on `mitaroku-edge`; nginx's connections then always come from the edge
   subnet. A request from any other container reaches `web` from the `active` subnet,
-  which is not trusted, so its `X-Discord-*` headers are ignored. An nginx recreate
+  which is not trusted, so its `X-Discord-*` headers are refused with 403. An nginx recreate
   does not change the subnet, so no redeploy of mitaroku is needed. `worker` does not
   join the edge network.
 - **Worker size**: `run_huey` with 2 workers (threads), so a long import chunk does not
@@ -96,9 +96,9 @@ My calls (the owner reads these in the document):
 - **Migrations**: a one-off container (same image, `migrate --noinput`) runs and must
   succeed before `web` and `worker` are (re)started. A failed migration stops the
   deploy and leaves the old containers running.
-- **Mapping bootstrap**: after the first successful deploy the role runs
-  `manage.py refresh_mapping` once (idempotent, a no-op when the table is filled).
-  The weekly Huey job keeps it fresh afterwards. A failed refresh (network down) does
+- **Mapping bootstrap**: after each successful deploy the role runs
+  `manage.py refresh_mapping` (it always downloads and upserts the dataset; see
+  "Changes during implementation"). The weekly Huey job keeps it fresh afterwards. A failed refresh (network down) does
   not fail the deploy: the role warns and goes on, since `/healthz/` and the rest of
   the site do not need the mapping; only anime imports do, and the page already says
   so. (Builder-check question, my call.)
@@ -130,8 +130,9 @@ My calls (the owner reads these in the document):
   gated like everything else. The container healthcheck calls it directly on the web
   container's port, bypassing nginx. (Owner's decision, 2026-12-30.) If an external
   monitor is wanted later, allow only its address in nginx.
-- `client_max_body_size 20m;` only on `settings/import/start/`; every other path keeps
-  nginx's default.
+- `client_max_body_size 20m;` only on `settings/import/start/` (and on the auth
+  subrequest, see "Changes during implementation"); a server-level `1m` covers every
+  other path.
 - `proxy_read_timeout` 60 s (the import starts a task and returns), `Host`,
   `X-Forwarded-For`, `X-Forwarded-Proto` set, `X-Real-IP` from `$client_real_ip`.
 - Django side: `SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')`,
@@ -154,9 +155,9 @@ shellcheck) added next to the existing ones, a Dependabot entry for Docker, READ
 **infra**: `host_domains` entry for `mitaroku.zelgray.work`; the `mitaroku-edge`
 network created by the `docker` role and added to `nginx_networks` for the VDS
 inventory (it must exist before nginx is recreated with it); `postgresql_users` entry
-(`mitaroku`, database `mitaroku`, password from Infisical); a playbook entry (or
-inventory vars) for the second Redis instance; the Postgres backup coverage checked
-for the new database; `PROJECTS_DEPLOY.md` row.
+(`mitaroku`, database `mitaroku`, password from Infisical); the Postgres backup
+coverage checked for the new database; `PROJECTS_DEPLOY.md` row. (No change for Redis:
+the mitaroku role deploys its own.)
 
 **meow-elite-club-portal**: `mitaroku.zelgray.work` added to
 `meow_elite_club_portal_gated_domains`.
@@ -184,7 +185,8 @@ is the default.
 2. Merge the `infra` and portal changes and deploy them (domain, certificate, DB user,
    Redis).
 3. Create the Semaphore template and schedule.
-4. First deploy of mitaroku; check `/healthz/`, then sign in through the portal.
+4. First deploy of mitaroku; check `/healthz/` from inside the container (through
+   nginx it is gated), then sign in through the portal.
 5. Run the import of the owner's Yamtrack file from the page (the real migration).
 
 ## 9. Testing and verification
@@ -203,5 +205,22 @@ is the default.
 
 File names inside the role; gunicorn tuning beyond the two workers; the exact Infisical
 secret names (match the style in `hotline-listing`); the format of the health check
-(`docker_container` healthcheck against `/healthz/`); whether the second Redis is a new
-playbook or inventory-driven; the order of tasks inside the role.
+(`docker_container` healthcheck against `/healthz/`); the order of tasks inside the role.
+
+## 11. Changes during implementation
+
+- The dedicated Redis is a container deployed by the mitaroku role (as `yamtrack` does
+  in infra), not a second run of infra's `redis` role: that role's variables are
+  inventory-global.
+- nginx limits: the snippet sets `client_max_body_size 1m;` for the whole server block
+  and `20m` on `= /settings/import/start/` and on `= /internal/zw-auth`, because nginx
+  applies the limit to the auth subrequest as well.
+- The app answers a portal header from an untrusted peer with 403, it does not ignore it
+  (section 4).
+- The first-deploy check reads "check `/healthz/` from inside the container; through
+  nginx it is gated" (section 8, step 4).
+- `refresh_mapping` is not a no-op on a filled table: it always downloads and upserts
+  the dataset, so each deploy repeats it and a failure only warns.
+- The image build uses `force_source: true`, and the containers carry a label with the
+  checksum of their config, so a failed run cannot leave old code or config running.
+- The `tmpfs` for `/tmp` stays 64m.

@@ -5,13 +5,13 @@ Builds the mitaroku Docker image on the target host and runs it as three contain
 ## What it does
 
 1. Creates the data directory `{{ mitaroku_data_dir }}`.
-2. Deploys `mitaroku-redis`: a mounted `redis.conf` (password, `maxmemory 128mb`, `noeviction`, AOF on), data in `{{ mitaroku_data_dir }}/redis` owned by uid 999, a healthcheck, on the shared `active` network only.
+2. Deploys `mitaroku-redis`: a mounted `redis.conf` (password, `maxmemory 128mb`, `noeviction`, AOF on), data in `{{ mitaroku_data_dir }}/redis` owned by uid 999, a healthcheck, on the shared `active` network only. A label with the checksum of `redis.conf` recreates the container when an earlier run failed before restarting it.
 3. Looks up the edge network `{{ mitaroku_edge_network }}` and **fails with a clear message when it does not exist** — the infra repository creates it. Its IPv4 subnet becomes `auth.trusted_proxies`.
-4. Syncs `sources/` to `{{ mitaroku_data_dir }}/src/` and builds `{{ mitaroku_image }}` (forced only when the sources changed).
+4. Syncs `sources/` to `{{ mitaroku_data_dir }}/src/` and builds `{{ mitaroku_image }}` (forced on every run: tying the build to the rsync result would skip a build that failed on the previous run and deploy the old image; the layer cache keeps an unchanged build cheap).
 5. Templates `config.yaml` (mode 0600, owned by uid `{{ mitaroku_container_uid }}`; every secret is JSON-quoted).
 6. Runs the one-off migration container. The module fails the task on a non-zero exit, so a failed migration stops the play and the old `web` and `worker` stay up.
-7. Deploys `web` (networks `active` and the edge network with the alias `{{ mitaroku_web_edge_alias }}`, a healthcheck on `/healthz/`) and `worker` (`active` only). Both are read-only, run as a non-root uid with `cap_drop: ALL` and `no-new-privileges`, log to journald and carry `monitoring.critical`. They restart when `config.yaml` changes.
-8. Runs `refresh-mapping` once. It is non-fatal: a failure prints a warning and the deploy goes on.
+7. Deploys `web` (networks `active` and the edge network with the alias `{{ mitaroku_web_edge_alias }}`, a healthcheck on `/healthz/`) and `worker` (`active` only). Both are read-only, run as a non-root uid with `cap_drop: ALL` and `no-new-privileges`, log to journald and carry `monitoring.critical`. They restart when `config.yaml` changes, and each carries a label with its checksum, so a run that failed before the restart recreates them on the next run.
+8. Runs `refresh-mapping` on every deploy. It always downloads and upserts the dataset, even when the table is filled. It is non-fatal: a failure prints a warning and the deploy goes on.
 9. Writes two files for the shared nginx and reloads it (see [nginx and the portal](#nginx-and-the-portal)), then registers the service with the portal.
 
 ## nginx and the portal
