@@ -1,0 +1,31 @@
+{% extends 'web/base.html' %}{% load i18n %}
+{% block title %}{% trans 'Export' %}{% endblock %}
+{% block content %}
+{% comment %}
+The Export page (web.views.data). Two formats, each with what it cannot carry and a plain
+download link: the file comes from web.views.data.export_download. No data of the user is
+shown here.
+{% endcomment %}
+<div class="mt-settings">
+  <div class="mt-set-head">
+    <p class="mt-set-note"><a href="{% url 'settings' %}">{% trans 'Back to settings' %}</a></p>
+    <h1 class="mt-page-title">{% trans 'Export' %}</h1>
+  </div>
+
+  {% for format in formats %}
+  <section class="mt-set-section" aria-labelledby="exp-{{ format.key }}">
+    <h2 id="exp-{{ format.key }}" class="mt-set-title">{{ format.name }}</h2>
+    <div class="mt-set-body">
+      <p class="mt-set-note">{{ format.text }}</p>
+      <p class="mt-set-help">{% trans 'What this file leaves out:' %}</p>
+      <ul class="mt-set-links">
+        {% for loss in format.losses %}<li>{{ loss }}</li>{% endfor %}
+      </ul>
+      <div class="mt-set-actions">
+        <a class="btn btn-primary mt-touch" href="{% url 'export_download' %}?format={{ format.key }}" download>{% trans 'Download' %}</a>
+      </div>
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

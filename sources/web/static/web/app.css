@@ -2676,6 +2676,49 @@ a:focus-visible .mt-poster-img,
   border-width: 2px;
 }
 
+/* Settings: the Data links and the Import page. */
+.mt-set-links {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mt-set-links a {
+  font-weight: 700;
+}
+
+.mt-imp-job {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.mt-imp-state {
+  margin: 0;
+  font-size: 16px;
+}
+
+.mt-imp-list {
+  display: grid;
+  gap: 6px;
+}
+
+.mt-imp-list-title {
+  margin: 0;
+  font-size: 15px;
+}
+
+.mt-imp-items {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0 0 0 20px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
 /* Browse. */
 .mt-br-head {
   display: grid;

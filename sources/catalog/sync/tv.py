@@ -20,7 +20,7 @@ from catalog.sync.common import (
 )
 from catalog.vocab import genres_from_tmdb
 from django.db import transaction
-from providers.http import ProviderError
+from providers.http import NotFound, ProviderError
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ def sync_tv(title: Title, clients: Clients, now: datetime) -> None:
     tmdb = require_tmdb(clients)
     show = tmdb.tv(int(link.external_id))
     if show is None:
-        raise ProviderError(f'TMDB does not know show {link.external_id}')
+        raise NotFound(f'TMDB does not know show {link.external_id}')
     seasons = tmdb.seasons(show)
     with transaction.atomic():
         title.original_title = show.original_name or show.name or title.original_title

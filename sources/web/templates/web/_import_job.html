@@ -1,0 +1,41 @@
+{% load i18n %}{% comment %}
+One import (web.views.data.job_view as ``item``). While the job is queued or running the
+root polls its own URL every 3 seconds and swaps itself; the fragment of a finished job
+has no trigger, so the polling stops by itself. The report names come from the uploaded
+file and are only ever escaped by the template engine.
+{% endcomment %}
+<div id="import-job-{{ item.job.pk }}" class="mt-imp-job"{% if item.polling %} hx-get="{% url 'import_job' item.job.pk %}" hx-trigger="every 3s" hx-swap="outerHTML"{% endif %}>
+  <p class="mt-imp-state"><strong>{{ item.state_label }}</strong></p>
+  {% if item.polling %}
+  <div role="status">
+    {% if item.job.state == 'queued' %}
+    <p class="mt-set-note">{% trans 'The import is in the queue. It starts in a moment.' %}</p>
+    {% elif item.job.phase == 'resolve' %}
+    {% trans 'Titles looked up' as progress_label %}
+    {% include 'web/components/_progress.html' with watched=item.job.cursor total=item.job.total label=progress_label %}
+    <p class="mt-set-note">{% blocktrans trimmed with done=item.job.cursor total=item.job.total %}Looking up titles: {{ done }} of {{ total }}{% endblocktrans %}</p>
+    {% else %}
+    <p class="mt-set-note">{% blocktrans trimmed with done=item.job.cursor %}Writing your library: {{ done }} done{% endblocktrans %}</p>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% if item.stop_text %}<p class="mt-set-pending" role="alert">{{ item.stop_text }}</p>{% endif %}
+  <dl class="mt-set-facts">
+    {% for label, value in item.counts %}
+    <dt>{{ label }}</dt>
+    <dd>{{ value }}</dd>
+    {% endfor %}
+  </dl>
+  {% for section in item.sections %}
+  <section class="mt-imp-list" aria-labelledby="imp-{{ item.job.pk }}-{{ section.key }}">
+    <h3 id="imp-{{ item.job.pk }}-{{ section.key }}" class="mt-imp-list-title">{{ section.title }} ({{ section.items|length|add:section.more }})</h3>
+    <p class="mt-set-note">{{ section.text }}</p>
+    <ul class="mt-imp-items">
+      {% for name, reason in section.items %}
+      <li>{{ name }}{% if reason %} <span class="mt-set-help">— {{ reason }}</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+    {% if section.more %}<p class="mt-set-note">{% blocktrans trimmed count count=section.more %}and {{ count }} more not shown{% plural %}and {{ count }} more not shown{% endblocktrans %}</p>{% endif %}
+  </section>
+  {% endfor %}
+</div>

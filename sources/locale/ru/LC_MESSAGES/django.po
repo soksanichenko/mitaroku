@@ -1251,6 +1251,279 @@ msgstr "Ссылка устарела или уже использована. Н
 msgid "This Telegram account is already connected to another mitaroku account. Disconnect it there first, then try again."
 msgstr "Этот аккаунт Telegram уже подключён к другой учётной записи mitaroku. Сначала отключите его там, затем попробуйте снова."
 
+msgid "Data"
+msgstr "Данные"
+
+msgid "Import"
+msgstr "Импорт"
+
+msgid "Bring your library from another tracker."
+msgstr "Перенесите библиотеку из другого трекера."
+
+msgid "Back to settings"
+msgstr "Назад к настройкам"
+
+msgid "Yamtrack"
+msgstr "Yamtrack"
+
+msgid "Upload the CSV file exported from Yamtrack. Movies, TV shows and anime are imported; other kinds are skipped and listed in the report."
+msgstr "Загрузите CSV-файл, экспортированный из Yamtrack. Фильмы, сериалы и аниме импортируются; остальные виды пропускаются и попадают в отчёт."
+
+msgid "CSV file"
+msgstr "CSV-файл"
+
+#, python-format
+msgid "Up to %(max_mb)s MB."
+msgstr "До %(max_mb)s МБ."
+
+msgid "Let the file replace what I already have"
+msgstr "Пусть файл заменит то, что у меня уже есть"
+
+msgid "Off: titles that are already in your library keep their status, score and note."
+msgstr "Выключено: тайтлы, которые уже есть в вашей библиотеке, сохраняют статус, оценку и заметку."
+
+msgid "Start import"
+msgstr "Начать импорт"
+
+msgid "Latest import"
+msgstr "Последний импорт"
+
+msgid "Earlier imports"
+msgstr "Прошлые импорты"
+
+#, python-format
+msgid "%(added)s added"
+msgstr "добавлено: %(added)s"
+
+msgid "Titles looked up"
+msgstr "Найдено тайтлов"
+
+msgid "The import is in the queue. It starts in a moment."
+msgstr "Импорт стоит в очереди и скоро начнётся."
+
+#, python-format
+msgid "Looking up titles: %(done)s of %(total)s"
+msgstr "Поиск тайтлов: %(done)s из %(total)s"
+
+#, python-format
+msgid "Writing your library: %(done)s done"
+msgstr "Запись библиотеки: готово %(done)s"
+
+msgid "Choose a file to import."
+msgstr "Выберите файл для импорта."
+
+msgid "The file must be a .csv export from Yamtrack."
+msgstr "Файл должен быть CSV-экспортом из Yamtrack."
+
+msgid "The file is empty."
+msgstr "Файл пустой."
+
+#, python-format
+msgid "The file is too large. The limit is %(mb)s MB."
+msgstr "Файл слишком большой. Предел — %(mb)s МБ."
+
+msgid "Import needs a TMDB key on the server; ask the administrator."
+msgstr "Для импорта на сервере нужен ключ TMDB; обратитесь к администратору."
+
+msgid "An import is already in progress. Wait for it to finish."
+msgstr "Импорт уже идёт. Дождитесь его окончания."
+
+msgid "You have started too many imports in the last 24 hours. Try again later."
+msgstr "Вы запустили слишком много импортов за последние 24 часа. Попробуйте позже."
+
+msgid "Left out: other kinds of media"
+msgstr "Пропущено: другие виды медиа"
+
+msgid "Only movies, TV shows and anime are imported. The kind is shown."
+msgstr "Импортируются только фильмы, сериалы и аниме. Указан вид записи."
+
+msgid "Not found"
+msgstr "Не найдено"
+
+msgid "No matching title was found, so these were not imported."
+msgstr "Подходящий тайтл не найден, поэтому эти записи не импортированы."
+
+msgid "Several matches"
+msgstr "Несколько совпадений"
+
+msgid "Several titles fit these names, so none was picked and they were not imported."
+msgstr "Этим названиям подходит несколько тайтлов, ни один не выбран, записи не импортированы."
+
+msgid "Failed"
+msgstr "Не удалось"
+
+msgid "These could not be imported. Import the file again to retry them."
+msgstr "Эти записи не удалось импортировать. Загрузите файл ещё раз, чтобы повторить попытку."
+
+msgid "Dated by the import"
+msgstr "Датированы импортом"
+
+msgid "The file has no watch date for these, so the viewing is dated to the day it was added to the tracker."
+msgstr "В файле нет даты просмотра, поэтому просмотр датирован днём добавления в трекер."
+
+msgid "Anime progress approximated"
+msgstr "Прогресс аниме приблизителен"
+
+msgid "The file only has the number of watched episodes, so their dates are approximate."
+msgstr "В файле есть только число просмотренных серий, поэтому их даты приблизительны."
+
+msgid "Notes shortened"
+msgstr "Заметки сокращены"
+
+msgid "These notes were longer than the limit and were cut."
+msgstr "Эти заметки длиннее предела и были обрезаны."
+
+msgid "Partly imported"
+msgstr "Импортировано частично"
+
+msgid "Some watched episodes of these were not imported."
+msgstr "Часть просмотренных серий не импортирована."
+
+msgid "Unreadable dates"
+msgstr "Нечитаемые даты"
+
+msgid "Some dates or rows of these could not be read and were left out."
+msgstr "Часть дат или строк не удалось прочитать, они пропущены."
+
+msgid "Episodes marked as watched before they aired were left out."
+msgstr "Серии, отмеченные просмотренными до выхода, пропущены."
+
+msgid "a title database did not answer"
+msgstr "база тайтлов не ответила"
+
+msgid "it could not be written"
+msgstr "не удалось записать"
+
+msgid "not aired yet"
+msgstr "ещё не вышло"
+
+msgid "dated in the future"
+msgstr "дата в будущем"
+
+msgid "an episode was not found"
+msgstr "серия не найдена"
+
+msgid "a season was not found"
+msgstr "сезон не найден"
+
+msgid "unreadable date"
+msgstr "нечитаемая дата"
+
+msgid "unreadable episode row"
+msgstr "нечитаемая строка серии"
+
+msgid "Rows in the file"
+msgstr "Строк в файле"
+
+msgid "Titles in the file"
+msgstr "Тайтлов в файле"
+
+msgid "Titles new to the catalog"
+msgstr "Новых тайтлов в каталоге"
+
+msgid "Added to your library"
+msgstr "Добавлено в библиотеку"
+
+msgid "Kept as they were"
+msgstr "Оставлено как было"
+
+msgid "Overwritten"
+msgstr "Перезаписано"
+
+msgid "Viewings added"
+msgstr "Добавлено просмотров"
+
+msgid "Viewings already there"
+msgstr "Просмотров уже было"
+
+msgid "Waiting to start"
+msgstr "Ожидает запуска"
+
+msgid "Importing"
+msgstr "Идёт импорт"
+
+msgid "Finished"
+msgstr "Завершён"
+
+msgid "Stopped"
+msgstr "Остановлен"
+
+msgid "The title databases stopped answering, so the import was stopped. What was done so far is kept. Try again later."
+msgstr "Базы тайтлов перестали отвечать, поэтому импорт остановлен. Уже сделанное сохранено. Попробуйте позже."
+
+msgid "The title databases stopped answering, so the import was stopped. Nothing was added to your library yet. The titles found so far are remembered, so running the import again is faster. Try again later."
+msgstr "Базы тайтлов перестали отвечать, поэтому импорт остановлен. В вашу библиотеку пока ничего не добавлено. Найденные тайтлы запомнены, так что повторный импорт пройдёт быстрее. Попробуйте позже."
+
+msgid "The import failed because of an error. Try again later."
+msgstr "Импорт не удался из-за ошибки. Попробуйте позже."
+
+msgid "The import was lost: nothing had been done for too long. Try again."
+msgstr "Импорт потерян: слишком долго ничего не происходило. Попробуйте ещё раз."
+
+msgid "The import could not be queued. Try again later."
+msgstr "Не удалось поставить импорт в очередь. Попробуйте позже."
+
+#, python-format
+msgid "and %(count)s more not shown"
+msgid_plural "and %(count)s more not shown"
+msgstr[0] "и ещё %(count)s не показано"
+msgstr[1] "и ещё %(count)s не показано"
+msgstr[2] "и ещё %(count)s не показано"
+
+msgid "Export"
+msgstr "Экспорт"
+
+msgid "Download your library as a backup or for another tracker."
+msgstr "Скачайте библиотеку как резервную копию или для другого трекера."
+
+msgid "JSON backup"
+msgstr "Резервная копия JSON"
+
+msgid "Your whole library in one file, to keep as a backup."
+msgstr "Вся библиотека в одном файле — для резервной копии."
+
+msgid "Yamtrack CSV"
+msgstr "CSV для Yamtrack"
+
+msgid "Your library as a Yamtrack file, to move it to Yamtrack."
+msgstr "Библиотека в формате Yamtrack — для переноса в Yamtrack."
+
+msgid "What this file leaves out:"
+msgstr "Чего в этом файле нет:"
+
+msgid "Download"
+msgstr "Скачать"
+
+msgid "Nothing from your library is lost."
+msgstr "Из вашей библиотеки ничего не теряется."
+
+msgid "Viewings of titles that you removed from your library are not included."
+msgstr "Просмотры тайтлов, которые вы удалили из библиотеки, в файл не попадают."
+
+msgid "Other trackers cannot read this file."
+msgstr "Другие трекеры не смогут прочитать этот файл."
+
+msgid "It holds no catalog data (posters, descriptions, episode lists)."
+msgstr "В нём нет данных каталога (постеров, описаний, списков серий)."
+
+msgid "Anime franchises are not grouped: every season is a separate title."
+msgstr "Франшизы аниме не сгруппированы: каждый сезон — отдельный тайтл."
+
+msgid "Anime keep only the number of watched episodes, not their dates."
+msgstr "У аниме сохраняется только число просмотренных серий, без их дат."
+
+msgid "Anime keep the number of watched episodes and one date per season (the latest viewing), not per-episode dates."
+msgstr "У аниме сохраняются число просмотренных серий и одна дата на сезон (последний просмотр), а не даты отдельных серий."
+
+msgid "Anime seasons with no MAL id are not exported."
+msgstr "Сезоны аниме без MAL id не экспортируются."
+
+msgid "Movies and shows that have no TMDB id are not exported."
+msgstr "Фильмы и сериалы без TMDB id не экспортируются."
+
+msgid "Viewings of episodes that have not aired yet are left out."
+msgstr "Просмотры серий, которые ещё не вышли, не попадают в файл."
+
 #~ msgid "D, M j"
 #~ msgstr "D, j E"
 

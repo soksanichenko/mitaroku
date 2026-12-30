@@ -24,7 +24,7 @@ from catalog.sync.common import (
 from catalog.vocab import genres_from_anilist
 from django.db import transaction
 from providers.anilist import AniListDetails, AniListMedia
-from providers.http import ProviderError
+from providers.http import NotFound, ProviderError
 from providers.models import AnimeMapping
 from providers.tmdb import TmdbEpisode
 
@@ -219,7 +219,7 @@ def sync_anime(title: Title, clients: Clients, now: datetime) -> None:
         raise ProviderError(f'Title {title.pk} has no AniList id')
     franchise = load_franchise(clients.anilist.media_many, int(root.external_id))
     if not franchise.main:
-        raise ProviderError(f'AniList does not know entry {root.external_id}')
+        raise NotFound(f'AniList does not know entry {root.external_id}')
     entries = franchise.main + franchise.extras
     mappings = AnimeMapping.objects.in_bulk([media.anilist_id for media in entries])
     if not mappings and not AnimeMapping.objects.exists():

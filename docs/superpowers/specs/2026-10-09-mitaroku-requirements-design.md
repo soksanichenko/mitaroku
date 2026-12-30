@@ -16,6 +16,7 @@ Success criteria for the MVP:
   progress and the next air date.
 - A user can import an existing library (Yamtrack CSV, which also covers MyShows;
   IMDb CSV; Letterboxd CSV) and export it back out.
+  Yamtrack is built; IMDb and Letterboxd come later.
 - A user receives notifications (on-site, email, Telegram) about episodes,
   premieres and release dates.
 - The service runs behind the existing SSO portal and deploys with the existing
@@ -80,6 +81,15 @@ for secrets, Docker, Ansible (repo created from `service-repo-template`).
   text (the exception class and a cut message, never the recipient address or the bot
   token). It is
   user data: read through the user-scoped manager.
+- `ImportJob`: one import of an uploaded file, run as chunked background work. It holds
+  the `format` (`yamtrack`), the `overwrite` switch, a `state` of queued, running, done,
+  stopped or failed, the `phase` (`resolve`, then `write`) with a `cursor` and a `total`,
+  the `resolved` map from a source id to a catalog title (or the reason it did not
+  resolve), the uploaded `payload` (cleared when the job ends), the `counts`, the
+  `report` (capped lists under named buckets), a `stop_reason`, and `created_at`,
+  `touched_at` (the last chunk saved; a job nobody touches for 2 hours is lost),
+  `started_at` and `finished_at`. It is user data: read through the user-scoped
+  manager and not registered in the admin. Finished jobs are deleted after 7 days.
 
 All user-data queries go through a model manager that scopes them to the user.
 
@@ -265,11 +275,23 @@ report kept for a few days. The uploaded file is deleted after processing.
 Idempotency: event identity is user, episode and time. Existing data wins on
 conflict, with an "overwrite" switch.
 
-MVP formats: Yamtrack CSV (columns `media_id, source, media_type, title, image,
-season_number, episode_number, score, status, notes, start_date, end_date,
-progress, progressed_at`, rows ordered anime, tv, season, episode), IMDb CSV,
-Letterboxd CSV (movies only). Movie rows from MyShows have an empty `media_id`,
-so matching falls back to title and year.
+Formats: Yamtrack CSV (built). IMDb CSV and Letterboxd CSV (movies only) are not built;
+they are left to a later plan. Movie rows from MyShows have an empty `media_id`, so
+matching falls back to title and year.
+
+Yamtrack CSV, as verified against a real export: the columns are `media_id, source,
+media_type, title, image, season_number, episode_number, score, progress, status,
+start_date, end_date, notes, created_at, progressed_at`, every cell is quoted, and the
+rows are ordered anime, tv, season, episode, movie. What the export shows:
+
+- A movie has one row for the entry and one more for each rewatch, which has an
+  `end_date`. `progressed_at` on a movie is the date of the import, not of the viewing.
+- Episode rows carry their date in `end_date`.
+- An anime row has only `progress`, a count of watched episodes, and no per-episode
+  dates.
+- Rows of type `animeseries` and game rows are internal or untracked kinds: they are
+  skipped and listed in the report, as are manga, comic, book and boardgame rows.
+- The status Paused maps to watching, because the library has no paused state.
 
 Export: JSON backup and Yamtrack CSV. CSV cells starting with `=`, `+`, `-` or `@`
 are escaped. The dialog lists what the chosen format loses.
@@ -321,4 +343,5 @@ role from the `new-service-repo` and `new-nginx-service` skills.
   unsubscribe is posted by the recipient's mail provider, which has no session; the
   confirmation page lives under the same prefix.
 - Subdomain or subpath.
-- Verify the exact export format of each supported service.
+- Verify the exact export format of each supported service. Done for Yamtrack (section 8);
+  still open for IMDb and Letterboxd, which are not built.

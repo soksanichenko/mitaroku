@@ -2,9 +2,9 @@
 {% block title %}{% trans 'Settings' %}{% endblock %}
 {% block content %}
 {% comment %}
-Account (read only), Language, Notifications, Email and Telegram (web.views.settings). Plain forms: a
+Account (read only), Language, Notifications, Email, Telegram and Data (web.views.settings). Plain forms: a
 normal POST, then a redirect back here, so they work without JavaScript and have no
-loading state of their own. The data section comes with a later plan.
+loading state of their own. The Data section is a list of links to the import and export pages.
 {% endcomment %}
 <div class="mt-settings">
   <div class="mt-set-head">
@@ -146,5 +146,15 @@ loading state of their own. The data section comes with a later plan.
   {% endif %}
 
   {% include 'web/_telegram_block.html' %}
+
+  <section class="mt-set-section" aria-labelledby="set-data">
+    <h2 id="set-data" class="mt-set-title">{% trans 'Data' %}</h2>
+    <div class="mt-set-body">
+      <ul class="mt-set-links">
+        <li><a href="{% url 'import_page' %}">{% trans 'Import' %}</a> <span class="mt-set-help">{% trans 'Bring your library from another tracker.' %}</span></li>
+        <li><a href="{% url 'export_page' %}">{% trans 'Export' %}</a> <span class="mt-set-help">{% trans 'Download your library as a backup or for another tracker.' %}</span></li>
+      </ul>
+    </div>
+  </section>
 </div>
 {% endblock %}
