@@ -18,6 +18,7 @@ rules:
 ignore: |
   .venv/
   venv/
+  .ansible/
   .superpowers/
   .github/workflows/codeql.yml
 ...

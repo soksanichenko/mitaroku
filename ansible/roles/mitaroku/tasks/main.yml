@@ -1,0 +1,303 @@
+---
+- name: Create mitaroku data directory
+  ansible.builtin.file:
+    path: "{{ mitaroku_data_dir }}"
+    state: directory
+    mode: '0755'
+  become: yes
+  tags:
+    - mitaroku
+
+# --- Redis (dedicated: noeviction, AOF, password) ---------------------------------
+
+# The official redis image runs as uid 999; the data directory must be owned by it,
+# otherwise AOF writes fail.
+- name: Create mitaroku Redis data directory
+  ansible.builtin.file:
+    path: "{{ mitaroku_data_dir }}/redis"
+    state: directory
+    owner: "{{ mitaroku_redis_uid }}"
+    group: "{{ mitaroku_redis_uid }}"
+    mode: '0750'
+  become: yes
+  tags:
+    - mitaroku
+
+- name: Deploy mitaroku Redis configuration
+  ansible.builtin.template:
+    src: redis.conf.j2
+    dest: "{{ mitaroku_data_dir }}/redis.conf"
+    owner: "{{ mitaroku_redis_uid }}"
+    group: "{{ mitaroku_redis_uid }}"
+    mode: '0640'
+  become: yes
+  # Holds the Redis password.
+  no_log: true
+  register: _mitaroku_redis_conf
+  tags:
+    - mitaroku
+
+- name: Deploy mitaroku Redis container
+  community.docker.docker_container:
+    name: "{{ mitaroku_redis_container_name }}"
+    image: "{{ mitaroku_redis_image }}"
+    state: started
+    pull: missing
+    recreate: "{{ docker_force_recreate | default(false) }}"
+    # redis.conf is a single-file bind mount: a changed file is a new inode the
+    # running container never sees until it restarts.
+    restart: "{{ _mitaroku_redis_conf is changed }}"
+    restart_policy: unless-stopped
+    command: redis-server /usr/local/etc/redis/redis.conf
+    networks:
+      - name: "{{ docker_network }}"
+    volumes:
+      - "{{ mitaroku_data_dir }}/redis:/data"
+      - "{{ mitaroku_data_dir }}/redis.conf:/usr/local/etc/redis/redis.conf:ro"
+    env:
+      # Read by redis-cli, so the password stays off the healthcheck command line.
+      REDISCLI_AUTH: "{{ mitaroku_redis_password }}"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    log_driver: journald
+    labels:
+      monitoring.critical: "true"
+  become: yes
+  # The environment holds the Redis password.
+  no_log: true
+  tags:
+    - mitaroku
+
+# --- Edge network (created by infra, only read here) --------------------------------
+
+- name: Look up the mitaroku edge network
+  community.docker.docker_network_info:
+    name: "{{ mitaroku_edge_network }}"
+  become: yes
+  register: _mitaroku_edge_network_info
+  tags:
+    - mitaroku
+
+- name: Require the mitaroku edge network
+  ansible.builtin.assert:
+    that: _mitaroku_edge_network_info.exists
+    fail_msg: >-
+      Docker network {{ mitaroku_edge_network }} does not exist. The infra repository
+      creates it: deploy infra first, then run this playbook again.
+    quiet: true
+  tags:
+    - mitaroku
+
+- name: Take the IPv4 subnet of the edge network as the trusted proxy range
+  ansible.builtin.set_fact:
+    mitaroku_edge_subnet: >-
+      {{ _mitaroku_edge_network_info.network.IPAM.Config | default([])
+         | selectattr('Subnet', 'defined')
+         | map(attribute='Subnet')
+         | select('match', '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/')
+         | first | default('', true) }}
+  tags:
+    - mitaroku
+
+- name: Require an IPv4 subnet on the edge network
+  ansible.builtin.assert:
+    that: mitaroku_edge_subnet | length > 0
+    fail_msg: >-
+      Docker network {{ mitaroku_edge_network }} has no IPv4 subnet, so
+      auth.trusted_proxies cannot be set.
+    quiet: true
+  tags:
+    - mitaroku
+
+# --- Image and config -----------------------------------------------------------------
+
+- name: Sync mitaroku source to build directory
+  ansible.posix.synchronize:
+    src: "{{ mitaroku_local_source_dir }}/sources/"
+    dest: "{{ mitaroku_data_dir }}/src/"
+    delete: yes
+    owner: no
+    group: no
+    rsync_opts:
+      - "--exclude=__pycache__"
+      - "--exclude=*.pyc"
+      - "--exclude=.venv"
+      - "--exclude=config.yaml"
+      - "--exclude=staticfiles"
+  become: yes
+  register: _mitaroku_source
+  tags:
+    - mitaroku
+
+- name: Build mitaroku Docker image
+  community.docker.docker_image:
+    name: "{{ mitaroku_image }}"
+    source: build
+    build:
+      path: "{{ mitaroku_data_dir }}/src"
+      pull: yes
+    force_source: "{{ _mitaroku_source is changed }}"
+  become: yes
+  tags:
+    - mitaroku
+
+- name: Deploy mitaroku config
+  ansible.builtin.template:
+    src: config.yaml.j2
+    dest: "{{ mitaroku_data_dir }}/config.yaml"
+    owner: "{{ mitaroku_container_uid }}"
+    group: "{{ mitaroku_container_uid }}"
+    mode: '0600'
+  become: yes
+  # Holds the database, Redis, SMTP and TMDB secrets.
+  no_log: true
+  register: _mitaroku_config
+  tags:
+    - mitaroku
+
+# --- Migrations: a failed one stops the play before web and worker are touched -------
+
+# With detach: false the module fails the task on a non-zero exit of the container
+# (its output becomes the error message), and ansible.cfg's any_errors_fatal stops the
+# play, so the old web and worker keep running against the old schema.
+- name: Run mitaroku database migrations
+  community.docker.docker_container:
+    name: "{{ mitaroku_migrate_container_name }}"
+    image: "{{ mitaroku_image }}"
+    state: started
+    pull: never
+    command: migrate
+    detach: false
+    cleanup: true
+    output_logs: true
+    cap_drop: "{{ mitaroku_cap_drop }}"
+    security_opts: "{{ mitaroku_security_opts }}"
+    read_only: true
+    tmpfs: "{{ mitaroku_tmpfs }}"
+    networks:
+      - name: "{{ docker_network }}"
+    log_driver: journald
+    volumes:
+      - "{{ mitaroku_data_dir }}/config.yaml:/app/config.yaml:ro"
+  become: yes
+  tags:
+    - mitaroku
+
+# --- web and worker -------------------------------------------------------------------
+
+- name: Deploy mitaroku web container
+  community.docker.docker_container:
+    name: "{{ mitaroku_web_container_name }}"
+    image: "{{ mitaroku_image }}"
+    state: started
+    pull: never
+    command: web
+    restart_policy: unless-stopped
+    recreate: "{{ docker_force_recreate | default(false) }}"
+    # config.yaml is a single-file bind mount: a changed file is a new inode
+    # the running container never sees until it restarts.
+    restart: "{{ _mitaroku_config is changed }}"
+    cap_drop: "{{ mitaroku_cap_drop }}"
+    security_opts: "{{ mitaroku_security_opts }}"
+    read_only: true
+    tmpfs: "{{ mitaroku_tmpfs }}"
+    networks:
+      - name: "{{ docker_network }}"
+      # nginx reaches web only through this alias, so its connections always come from
+      # the edge subnet (auth.trusted_proxies).
+      - name: "{{ mitaroku_edge_network }}"
+        aliases:
+          - "{{ mitaroku_web_edge_alias }}"
+    log_driver: journald
+    volumes:
+      - "{{ mitaroku_data_dir }}/config.yaml:/app/config.yaml:ro"
+    healthcheck:
+      # The image has no curl. Host must be an allowed host or Django answers 400.
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import sys, urllib.request;
+          request = urllib.request.Request('http://127.0.0.1:{{ mitaroku_http_port }}/healthz/',
+          headers={'Host': '{{ mitaroku_domain }}'});
+          sys.exit(0 if urllib.request.urlopen(request, timeout=5).status == 200 else 1)
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    labels:
+      monitoring.critical: "true"
+  become: yes
+  tags:
+    - mitaroku
+
+# Exactly one worker: it also runs the Telegram poll, which must have a single consumer.
+- name: Deploy mitaroku worker container
+  community.docker.docker_container:
+    name: "{{ mitaroku_worker_container_name }}"
+    image: "{{ mitaroku_image }}"
+    state: started
+    pull: never
+    command: worker
+    restart_policy: unless-stopped
+    recreate: "{{ docker_force_recreate | default(false) }}"
+    restart: "{{ _mitaroku_config is changed }}"
+    cap_drop: "{{ mitaroku_cap_drop }}"
+    security_opts: "{{ mitaroku_security_opts }}"
+    read_only: true
+    tmpfs: "{{ mitaroku_tmpfs }}"
+    networks:
+      - name: "{{ docker_network }}"
+    log_driver: journald
+    volumes:
+      - "{{ mitaroku_data_dir }}/config.yaml:/app/config.yaml:ro"
+    labels:
+      monitoring.critical: "true"
+  become: yes
+  tags:
+    - mitaroku
+
+# --- Anime mapping bootstrap (non-fatal) ------------------------------------------------
+
+# Idempotent: a no-op once the table is filled. Only anime imports need the mapping, so
+# a failure (for example no network) warns and the deploy goes on.
+- name: Refresh the mitaroku anime mapping
+  community.docker.docker_container:
+    name: "{{ mitaroku_mapping_container_name }}"
+    image: "{{ mitaroku_image }}"
+    state: started
+    pull: never
+    command: refresh-mapping
+    detach: false
+    cleanup: true
+    output_logs: true
+    cap_drop: "{{ mitaroku_cap_drop }}"
+    security_opts: "{{ mitaroku_security_opts }}"
+    read_only: true
+    tmpfs: "{{ mitaroku_tmpfs }}"
+    networks:
+      - name: "{{ docker_network }}"
+    log_driver: journald
+    volumes:
+      - "{{ mitaroku_data_dir }}/config.yaml:/app/config.yaml:ro"
+  become: yes
+  register: _mitaroku_mapping
+  failed_when: false
+  tags:
+    - mitaroku
+
+- name: Warn that the mitaroku anime mapping was not refreshed
+  ansible.builtin.debug:
+    msg: >-
+      refresh_mapping failed; anime imports will not work until it succeeds (run the
+      playbook again, or the weekly Huey job fetches it). Output:
+      {{ _mitaroku_mapping.msg | default('none') | truncate(500) }}
+  when: _mitaroku_mapping.status | default(1) != 0
+  tags:
+    - mitaroku
+...

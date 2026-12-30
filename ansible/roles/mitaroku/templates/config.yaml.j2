@@ -1,0 +1,46 @@
+---
+# Managed by Ansible — do not edit manually.
+# Every secret goes through `tojson`, so a colon, quote or # cannot break the file.
+secret_key: {{ mitaroku_secret_key | tojson }}
+debug: false
+allowed_hosts: [{{ mitaroku_domain | tojson }}]
+csrf_trusted_origins: [{{ ('https://' ~ mitaroku_domain) | tojson }}]
+huey_immediate: false
+public_url: {{ ('https://' ~ mitaroku_domain) | tojson }}
+
+auth:
+  mode: portal
+  # Only nginx sits on the edge network, so only it may send the portal headers.
+  trusted_proxies: [{{ mitaroku_edge_subnet | tojson }}]
+
+database:
+  host: {{ mitaroku_db_host | tojson }}
+  port: 5432
+  name: {{ mitaroku_db_name | tojson }}
+  user: {{ mitaroku_db_user | tojson }}
+  password: {{ mitaroku_db_password | tojson }}
+
+redis:
+  host: {{ mitaroku_redis_container_name | tojson }}
+  port: 6379
+  db: 0
+  password: {{ mitaroku_redis_password | tojson }}
+
+email:
+  host: {{ mitaroku_smtp_host | tojson }}
+  port: {{ mitaroku_smtp_port }}
+  user: {{ mitaroku_smtp_username | tojson }}
+  password: {{ mitaroku_smtp_password | tojson }}
+  starttls: true
+  ssl: false
+  from_address: {{ mitaroku_smtp_from | tojson }}
+{% if mitaroku_telegram_bot_username | length > 0 %}
+
+telegram:
+  bot_token: {{ mitaroku_telegram_bot_token | tojson }}
+  bot_username: {{ mitaroku_telegram_bot_username | tojson }}
+{% endif %}
+
+providers:
+  tmdb_token: {{ mitaroku_tmdb_token | tojson }}
+  contact: {{ ('https://' ~ mitaroku_domain ~ '/') | tojson }}
