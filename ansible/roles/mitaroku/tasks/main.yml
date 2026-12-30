@@ -1,4 +1,14 @@
 ---
+- name: Require mitaroku_domain
+  ansible.builtin.assert:
+    that: mitaroku_domain | length > 0
+    fail_msg: >-
+      mitaroku_domain is empty. Set it in the inventory (mitaroku.zelgray.work): it
+      becomes allowed_hosts, csrf_trusted_origins, public_url and the nginx paths.
+    quiet: true
+  tags:
+    - mitaroku
+
 - name: Create mitaroku data directory
   ansible.builtin.file:
     path: "{{ mitaroku_data_dir }}"
@@ -8,7 +18,7 @@
   tags:
     - mitaroku
 
-# --- Redis (dedicated: noeviction, AOF, password) ---------------------------------
+# --- Redis (dedicated: volatile-lru, AOF, password) -------------------------------
 
 # The official redis image runs as uid 999; the data directory must be owned by it,
 # otherwise AOF writes fail.
@@ -176,6 +186,9 @@
     state: started
     pull: never
     command: migrate
+    # An interrupted earlier run can leave a stopped container of this name; without
+    # this the task would skip the migration.
+    recreate: true
     detach: false
     cleanup: true
     output_logs: true
@@ -252,6 +265,9 @@
     pull: never
     command: worker
     restart_policy: unless-stopped
+    # SIGTERM is Huey's graceful signal (see sources/entrypoint.sh): a running import
+    # chunk gets this long to finish.
+    stop_timeout: "{{ mitaroku_worker_stop_timeout }}"
     recreate: "{{ docker_force_recreate | default(false) }}"
     restart: "{{ _mitaroku_config is changed }}"
     cap_drop: "{{ mitaroku_cap_drop }}"

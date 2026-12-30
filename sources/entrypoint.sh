@@ -5,11 +5,15 @@ mode="${1:-}"
 
 case "$mode" in
     web)
+        # Threads, not sync workers: Search and Browse call providers inside the request
+        # (up to 30 s per attempt), which would hit gunicorn's sync-worker timeout.
         exec gunicorn mitaroku.wsgi:application --bind 0.0.0.0:8870 --workers 2 \
-            --no-control-socket
+            --worker-class gthread --threads 4 --no-control-socket
         ;;
     worker)
-        exec python manage.py run_huey --workers 2
+        # SIGTERM (docker stop) is the graceful signal: Huey lets a running task finish
+        # instead of interrupting it. Docker's stop timeout bounds the wait.
+        exec python manage.py run_huey --workers 2 --graceful-signal TERM
         ;;
     migrate)
         exec python manage.py migrate --noinput

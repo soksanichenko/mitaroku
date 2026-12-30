@@ -10,16 +10,21 @@ mitaroku_worker_container_name: 'mitaroku-worker'
 mitaroku_migrate_container_name: 'mitaroku-migrate'
 mitaroku_mapping_container_name: 'mitaroku-refresh-mapping'
 mitaroku_image: 'mitaroku:local'
+# Seconds Docker waits after SIGTERM before killing the worker: a deploy during an import
+# lets the running chunk (up to about a minute) finish. The entrypoint makes SIGTERM
+# Huey's graceful signal.
+mitaroku_worker_stop_timeout: 120
 
 # Path to the project on the Ansible controller — used to sync source before build.
 mitaroku_local_source_dir: "{{ playbook_dir }}/../.."
 
-# Dedicated Redis (not the shared one, which evicts keys): it holds the Huey queue and
-# the Telegram poll offset, so it must never evict and must persist.
+# Dedicated Redis (not the shared one, which evicts every key): it holds the Huey queue and
+# the Telegram poll offset (no TTL, never evicted) next to the provider cache (all keys
+# have a TTL, evicted first: maxmemory-policy volatile-lru), and it must persist.
 mitaroku_redis_container_name: 'mitaroku-redis'
 # renovate: datasource=docker depName=redis
 mitaroku_redis_image: 'redis:8.12.2-alpine'
-mitaroku_redis_maxmemory: '128mb'
+mitaroku_redis_maxmemory: '512mb'
 # The redis image runs as this uid; the data directory must belong to it.
 mitaroku_redis_uid: 999
 

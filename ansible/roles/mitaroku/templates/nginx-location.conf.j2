@@ -17,8 +17,8 @@
 # value is, and raises it only where an upload must pass: the import start and the auth
 # subrequest that guards it (see below).
 #
-# proxy_request_buffering stays on (the default): gunicorn's sync worker times out after
-# 30 s, so nginx must absorb a slow client upload before the app sees the request.
+# proxy_request_buffering stays on (the default): a slow client upload would tie up one
+# of gunicorn's few threads, so nginx absorbs it before the app sees the request.
 
 client_max_body_size 1m;
 

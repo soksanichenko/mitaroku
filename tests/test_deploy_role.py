@@ -5,6 +5,7 @@ the containers and the rendered ``config.yaml`` can be asserted from here.
 """
 
 import ipaddress
+import json
 import os
 import re
 from pathlib import Path
@@ -280,6 +281,8 @@ def _render_template(name: str, **overrides: object) -> str:
         undefined=jinja2.StrictUndefined,
         keep_trailing_newline=True,
     )
+    # Ansible's own filter, which plain Jinja2 lacks.
+    env.filters['to_json'] = lambda value, **kwargs: json.dumps(value, **kwargs)
     return env.get_template(name).render({**_defaults(), **overrides})
 
 
@@ -404,7 +407,7 @@ def test_body_limits_are_small_except_for_the_import_and_its_auth_subrequest():
     assert others == []
     # Every other path gets a small limit whatever infra's http-level value is.
     assert re.findall(r'^client_max_body_size (\S+);$', rendered, re.M) == ['1m']
-    # nginx buffers the upload (the default) so gunicorn's sync worker is not tied up
+    # nginx buffers the upload (the default) so a gunicorn thread is not tied up
     # by a slow client.
     assert all('proxy_request_buffering' not in b for b in blocks.values())
 
@@ -478,3 +481,67 @@ def test_nginx_tasks_reload_nginx_and_register_with_the_portal():
     last = main_tasks[-1]
     assert last['ansible.builtin.import_tasks'] == 'nginx.yml'
     assert last['tags'] == ['mitaroku', 'mitaroku-nginx']
+
+
+# --- Redis, entrypoint and guard rails ---------------------------------------------
+
+ENTRYPOINT = ROLE_DIR.parent.parent.parent / 'sources' / 'entrypoint.sh'
+
+
+def test_redis_evicts_only_keys_with_a_ttl():
+    # The provider cache (every key has a TTL) shares this Redis with the Huey queue
+    # and the Telegram poll offset (no TTL): only the cache may be evicted.
+    conf = _render_template('redis.conf.j2')
+    assert re.search(r'^maxmemory-policy volatile-lru$', conf, re.M)
+    assert 'noeviction' not in conf
+    assert re.search(r'^maxmemory 512mb$', conf, re.M)
+    assert _defaults()['mitaroku_redis_maxmemory'] == '512mb'
+    assert re.search(r'^appendonly yes$', conf, re.M)
+    assert re.search(r'^requirepass ', conf, re.M)
+    _, redis = _task_named('mitaroku_redis_container_name')
+    args = _container_args(redis)
+    assert 'published_ports' not in args
+    assert 'ports' not in args
+
+
+def test_worker_gets_time_to_finish_a_running_import_chunk():
+    # Docker stops the worker with SIGTERM and kills it after the stop timeout.
+    assert _defaults()['mitaroku_worker_stop_timeout'] == 120
+    _, worker = _task_named('mitaroku_worker_container_name')
+    assert (
+        _container_args(worker)['stop_timeout'] == '{{ mitaroku_worker_stop_timeout }}'
+    )
+
+
+def test_entrypoint_worker_treats_sigterm_as_a_graceful_stop():
+    # In Huey SIGTERM interrupts a running task unless it is the graceful signal.
+    text = ENTRYPOINT.read_text()
+    (worker_line,) = re.findall(r'^\s*exec python manage\.py run_huey.*$', text, re.M)
+    assert '--workers 2' in worker_line
+    assert '--graceful-signal TERM' in worker_line
+
+
+def test_entrypoint_web_uses_threaded_workers():
+    # Search and Browse call providers inside the request (up to 30 s per attempt):
+    # sync workers would be killed by gunicorn's 30 s timeout.
+    text = ENTRYPOINT.read_text()
+    assert '--worker-class gthread --threads 4' in text.replace('\\\n', ' ')
+    assert '--workers 2' in text
+
+
+def test_migrate_container_is_always_recreated():
+    # An interrupted earlier run can leave a stopped container of the same name, which
+    # would make the task skip the migration.
+    _, migrate = _migrate_task()
+    assert _container_args(migrate)['recreate'] is True
+    assert _container_args(migrate)['detach'] is False
+    assert _container_args(migrate)['cleanup'] is True
+
+
+def test_domain_is_required_before_anything_else():
+    first = _load_yaml(ROLE_DIR / 'tasks' / 'main.yml')[0]
+    assert 'ansible.builtin.assert' in first
+    assert_args = first['ansible.builtin.assert']
+    assert assert_args['that'] == 'mitaroku_domain | length > 0'
+    assert 'mitaroku_domain' in assert_args['fail_msg']
+    assert first['tags'] == ['mitaroku']

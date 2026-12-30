@@ -7,9 +7,11 @@ protected-mode yes
 
 requirepass {{ mitaroku_redis_password | to_json(ensure_ascii=False) }}
 
-# The Huey queue and the Telegram poll offset live here: never evict a key.
+# The Huey queue and the Telegram poll offset (no TTL) share this Redis with the
+# provider cache (every key has a TTL). volatile-lru evicts only keys with a TTL, so a
+# full Redis drops cache entries and never the queue or the offset.
 maxmemory {{ mitaroku_redis_maxmemory }}
-maxmemory-policy noeviction
+maxmemory-policy volatile-lru
 
 # Persistence — AOF only.
 appendonly yes
