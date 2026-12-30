@@ -121,9 +121,15 @@ My calls (the owner reads these in the document):
   `-Access-Level` from the portal reply. Every location that is not gated must clear
   all four headers (`proxy_set_header X-Discord-User-Id ""` and so on) so a client
   cannot supply them.
-- Open locations (no SSO): `/email/` (the one-click unsubscribe is posted by the
-  recipient's mail provider), `/healthz/`, `/static/`, and the portal bridge. The
-  rest of the site is gated.
+- Open locations (no SSO), reachable from the internet by anyone who knows the
+  address: `/email/` (the one-click unsubscribe is posted by the recipient's mail
+  provider; the pages work only with a signed token, and nginx rate-limits the prefix
+  with `limit_req`), `/static/` (assets only), and the portal bridge (a one-time ticket
+  from the portal). The rest of the site is gated.
+- `/healthz/` is not exposed: it names the failing dependency. Through nginx it is
+  gated like everything else. The container healthcheck calls it directly on the web
+  container's port, bypassing nginx. (Owner's decision, 2026-12-30.) If an external
+  monitor is wanted later, allow only its address in nginx.
 - `client_max_body_size 20m;` only on `settings/import/start/`; every other path keeps
   nginx's default.
 - `proxy_read_timeout` 60 s (the import starts a task and returns), `Host`,
@@ -189,7 +195,7 @@ is the default.
 - CI builds the image (hadolint plus `docker build`) on pull requests.
 - Role checks: `ansible-lint`, `yamllint`, `ansible-playbook --syntax-check`.
 - Live check after the first deploy (by the builder only with the owner's go-ahead):
-  `/healthz/` answers through nginx; a request carrying forged `X-Discord-User-Id`
+  `/healthz/` answers from inside the container and is refused or gated through nginx; a request carrying forged `X-Discord-User-Id`
   headers to an open path does not log anyone in; an import of a small file runs to
   completion through the worker.
 
