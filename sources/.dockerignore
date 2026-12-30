@@ -1,7 +1,7 @@
 **/__pycache__
 **/*.pyc
-.venv
-config.yaml
-staticfiles
-tests
+**/.venv
+**/config.yaml
+**/staticfiles
+**/tests
 **/*.mo

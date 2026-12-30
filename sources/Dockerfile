@@ -2,12 +2,11 @@ FROM python:3.12-slim
 
 WORKDIR /app
 
-# tzdata is kept at runtime; gettext (msgfmt) is only needed by compilemessages and is
-# removed in the same layer further down.
+# tzdata is kept at runtime.
 # Debian packages are not version-pinned on purpose: the base image tracks the
 # security fixes of its release.
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends gettext tzdata && \
+    apt-get install -y --no-install-recommends tzdata && \
     rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
@@ -18,11 +17,15 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 COPY . .
 
+# gettext (msgfmt) is only needed by compilemessages, so it is installed and purged in
+# this same RUN and leaves no bytes in any layer.
 # Every manage.py command imports the settings, which need a secret key and a database
 # password, so this RUN exports throwaway values for its own shell only (not ENV/ARG,
 # so they never reach the image metadata). STATIC_ROOT resolves to /staticfiles
 # (outside /app) and is world-readable; the compiled .mo files land in /app/locale.
 RUN export MITAROKU_SECRET_KEY=build-only MITAROKU_DATABASE__PASSWORD=build-only && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends gettext && \
     python manage.py compilemessages && \
     python manage.py collectstatic --noinput && \
     chmod +x entrypoint.sh && \
