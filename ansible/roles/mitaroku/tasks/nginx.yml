@@ -1,0 +1,40 @@
+---
+- name: Deploy mitaroku nginx http-level config
+  ansible.builtin.template:
+    src: nginx-http.conf.j2
+    dest: "{{ nginx_custom_upstream_path }}/mitaroku-http.conf"
+    mode: '0644'
+  become: yes
+  notify: Reload nginx
+  tags:
+    - mitaroku
+    - mitaroku-nginx
+
+- name: Deploy mitaroku nginx location config
+  ansible.builtin.template:
+    src: nginx-location.conf.j2
+    dest: "{{ mitaroku_nginx_custom_locations_path }}/mitaroku.conf"
+    mode: '0644'
+  become: yes
+  notify: Reload nginx
+  tags:
+    - mitaroku
+    - mitaroku-nginx
+
+- name: Register mitaroku with the Discord SSO portal
+  ansible.builtin.uri:
+    url: https://meow-elite.club/api/services/register
+    method: POST
+    headers:
+      Authorization: "Bearer {{ meow_elite_club_portal_service_registration_token }}"
+    body_format: json
+    body:
+      slug: "{{ mitaroku_service_slug }}"
+      name: "Mitaroku"
+      url: "https://{{ mitaroku_domain }}/"
+    status_code: [200]
+  no_log: true
+  tags:
+    - mitaroku
+    - mitaroku-nginx
+...

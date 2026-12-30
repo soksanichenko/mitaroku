@@ -1,0 +1,3 @@
+# http-level part of the mitaroku nginx config (included from custom-upstream/): a
+# zone must be declared outside a server block. Used by `location /email/`.
+limit_req_zone $client_real_ip zone=mitaroku_email:1m rate=30r/m;

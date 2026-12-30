@@ -1,0 +1,126 @@
+# Discord SSO gate (meow-elite-club-portal) in front of the whole site, except the few
+# paths that must stay open: /email/ (the recipient's mail provider posts the one-click
+# unsubscribe; the pages work only with a signed token), /static/ (assets) and the
+# portal bridge. The app reads the identity from X-Discord-* headers and answers 403 to a
+# request that carries them from outside auth.trusted_proxies, so every location that
+# proxies to the app sets the four headers from the gate or clears them: nginx drops a
+# header whose value is empty, and a client-supplied one never reaches the app.
+#
+# The app is reached through the edge-network alias only, never through the container
+# name: that name also resolves on the shared network, and a connection from there would
+# not come from the trusted subnet.
+#
+# /healthz/ has no open location on purpose (it names the failing dependency): it is
+# served by the gated `location /`. The container healthcheck bypasses nginx.
+#
+# proxy_request_buffering stays on (the default): gunicorn's sync worker times out after
+# 30 s, so nginx must absorb a slow client upload before the app sees the request.
+
+location / {
+    auth_request /internal/zw-auth;
+    auth_request_set $discord_user_id $upstream_http_x_discord_user_id;
+    auth_request_set $discord_email $upstream_http_x_discord_email;
+    auth_request_set $discord_avatar_url $upstream_http_x_discord_avatar_url;
+    auth_request_set $discord_access_level $upstream_http_x_discord_access_level;
+    error_page 401 = @zw_login;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $mitaroku_web_host "{{ mitaroku_web_edge_alias }}";
+    proxy_pass http://$mitaroku_web_host:{{ mitaroku_http_port }};
+    proxy_read_timeout 60s;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $client_real_ip;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Discord-User-Id $discord_user_id;
+    proxy_set_header X-Discord-Email $discord_email;
+    proxy_set_header X-Discord-Avatar-Url $discord_avatar_url;
+    proxy_set_header X-Discord-Access-Level $discord_access_level;
+}
+
+# The only path that takes a large body (the import upload); everywhere else keeps
+# nginx's default limit.
+location = /settings/import/start/ {
+    client_max_body_size 20m;
+    auth_request /internal/zw-auth;
+    auth_request_set $discord_user_id $upstream_http_x_discord_user_id;
+    auth_request_set $discord_email $upstream_http_x_discord_email;
+    auth_request_set $discord_avatar_url $upstream_http_x_discord_avatar_url;
+    auth_request_set $discord_access_level $upstream_http_x_discord_access_level;
+    error_page 401 = @zw_login;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $mitaroku_web_host "{{ mitaroku_web_edge_alias }}";
+    proxy_pass http://$mitaroku_web_host:{{ mitaroku_http_port }};
+    proxy_read_timeout 60s;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $client_real_ip;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Discord-User-Id $discord_user_id;
+    proxy_set_header X-Discord-Email $discord_email;
+    proxy_set_header X-Discord-Avatar-Url $discord_avatar_url;
+    proxy_set_header X-Discord-Access-Level $discord_access_level;
+}
+
+# Open: unsubscribe and confirmation links. The zone is declared in mitaroku-http.conf.
+# A rejected request ends here with 429.
+location /email/ {
+    limit_req zone=mitaroku_email burst=10 nodelay;
+    limit_req_status 429;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $mitaroku_web_host "{{ mitaroku_web_edge_alias }}";
+    proxy_pass http://$mitaroku_web_host:{{ mitaroku_http_port }};
+    proxy_read_timeout 60s;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $client_real_ip;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Discord-User-Id "";
+    proxy_set_header X-Discord-Email "";
+    proxy_set_header X-Discord-Avatar-Url "";
+    proxy_set_header X-Discord-Access-Level "";
+}
+
+# Open: assets only.
+location /static/ {
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $mitaroku_web_host "{{ mitaroku_web_edge_alias }}";
+    proxy_pass http://$mitaroku_web_host:{{ mitaroku_http_port }};
+    proxy_read_timeout 60s;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $client_real_ip;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Discord-User-Id "";
+    proxy_set_header X-Discord-Email "";
+    proxy_set_header X-Discord-Avatar-Url "";
+    proxy_set_header X-Discord-Access-Level "";
+}
+
+location = /internal/zw-auth {
+    internal;
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $meow_elite_club_portal_host "{{ meow_elite_club_portal_container_name }}";
+    proxy_pass http://$meow_elite_club_portal_host:{{ meow_elite_club_portal_http_port }}/auth;
+    proxy_pass_request_body off;
+    proxy_set_header Content-Length "";
+    proxy_set_header Cookie $http_cookie;
+    proxy_set_header X-Service-Slug "{{ mitaroku_service_slug }}";
+}
+
+location = /internal/bridge {
+    resolver 127.0.0.11 valid=10s ipv6=off;
+    set $meow_elite_club_portal_host "{{ meow_elite_club_portal_container_name }}";
+    # proxy_pass targets a variable (for dynamic DNS resolution), so nginx does NOT
+    # auto-forward the query string here: $is_args$args must be explicit or the portal's
+    # ?ticket=... is dropped.
+    proxy_pass http://$meow_elite_club_portal_host:{{ meow_elite_club_portal_http_port }}/bridge/consume$is_args$args;
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $client_real_ip;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Cookie $http_cookie;
+}
+
+location @zw_login {
+    return 302 https://meow-elite.club/login?next=$scheme://$host$request_uri;
+}

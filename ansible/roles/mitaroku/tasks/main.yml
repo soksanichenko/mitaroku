@@ -309,4 +309,12 @@
   when: _mitaroku_mapping.status | default(1) != 0
   tags:
     - mitaroku
+
+# --- nginx and the portal gate ----------------------------------------------------------
+
+- name: Wire mitaroku into nginx and the SSO portal
+  ansible.builtin.import_tasks: nginx.yml
+  tags:
+    - mitaroku
+    - mitaroku-nginx
 ...

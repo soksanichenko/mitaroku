@@ -1,6 +1,6 @@
 # mitaroku
 
-Builds the mitaroku Docker image on the target host and runs it as three containers: `web` (gunicorn), a single `worker` (Huey, which also runs the Telegram poll) and a dedicated Redis. nginx and the SSO portal registration are added by a later change and are not part of this role yet.
+Builds the mitaroku Docker image on the target host and runs it as three containers: `web` (gunicorn), a single `worker` (Huey, which also runs the Telegram poll) and a dedicated Redis. It also wires the site into the shared nginx behind the Discord SSO portal and registers it with the portal.
 
 ## What it does
 
@@ -12,6 +12,66 @@ Builds the mitaroku Docker image on the target host and runs it as three contain
 6. Runs the one-off migration container. The module fails the task on a non-zero exit, so a failed migration stops the play and the old `web` and `worker` stay up.
 7. Deploys `web` (networks `active` and the edge network with the alias `{{ mitaroku_web_edge_alias }}`, a healthcheck on `/healthz/`) and `worker` (`active` only). Both are read-only, run as a non-root uid with `cap_drop: ALL` and `no-new-privileges`, log to journald and carry `monitoring.critical`. They restart when `config.yaml` changes.
 8. Runs `refresh-mapping` once. It is non-fatal: a failure prints a warning and the deploy goes on.
+9. Writes two files for the shared nginx and reloads it (see [nginx and the portal](#nginx-and-the-portal)), then registers the service with the portal.
+
+## nginx and the portal
+
+The domain (`{{ mitaroku_domain }}`) must already be in infra's `host_domains` and in the portal's `gated_domains`: infra's nginx role creates the server block, the `{{ mitaroku_domain }}-custom-locations/` directory and `custom-upstream/`. This role only writes into them.
+
+| File on the host | Template | Content |
+|---|---|---|
+| `custom-upstream/mitaroku-http.conf` (http level) | `nginx-http.conf.j2` | `limit_req_zone ... zone=mitaroku_email:1m rate=30r/m` |
+| `{{ mitaroku_domain }}-custom-locations/mitaroku.conf` (server level) | `nginx-location.conf.j2` | the locations below |
+
+| Location | Gate | Notes |
+|---|---|---|
+| `/` | portal | Everything, including `/healthz/` (it names the failing dependency, so it is not open) |
+| `= /settings/import/start/` | portal | The only place with `client_max_body_size 20m` |
+| `/email/` | open | One-click unsubscribe and confirmation (signed token); `limit_req` 30 r/min per client, burst 10, status 429 |
+| `/static/` | open | Assets |
+| `= /internal/zw-auth`, `= /internal/bridge`, `@zw_login` | | The portal's auth subrequest, ticket bridge and login redirect (as in the neighbouring services) |
+
+- On gated locations `X-Discord-User-Id`, `-Email`, `-Avatar-Url` and `-Access-Level` come from the portal's reply (`auth_request_set`). On the open locations all four are set to an empty string, which makes nginx drop them, so a client cannot supply them.
+- nginx reaches `web` through `resolver 127.0.0.11` and the alias `{{ mitaroku_web_edge_alias }}` on the edge network, never through the container name: that name also resolves on the shared network, and the connection would not come from `auth.trusted_proxies`.
+- `proxy_request_buffering` stays on, so a slow upload is absorbed by nginx and not by gunicorn's sync worker.
+- The `Reload nginx` handler runs `nginx -s reload` in `{{ nginx_docker_container_name }}`.
+- The registration task POSTs `slug`, `name` and `url` to `https://meow-elite.club/api/services/register` with the token from Infisical (`meow-elite-club-portal-service-registration-token`, read in the inventory). It runs with `no_log`.
+
+### Checking the nginx snippet
+
+`nginx -t` needs the shared includes (`$client_real_ip` and so on), so check the rendered files inside a throwaway config instead. `proxy_pass` with a variable defers DNS to request time, so this works offline. Run from the repository root with the virtualenv active:
+
+```bash
+check=$(mktemp -d)
+python - "$check" <<'PY'
+import sys
+from pathlib import Path
+import jinja2
+env = jinja2.Environment(loader=jinja2.FileSystemLoader('ansible/roles/mitaroku/templates'),
+                         undefined=jinja2.StrictUndefined, keep_trailing_newline=True)
+sample = dict(mitaroku_web_edge_alias='mitaroku-web-edge', mitaroku_http_port=8870,
+              mitaroku_service_slug='mitaroku',
+              meow_elite_club_portal_container_name='meow-elite-club-portal',
+              meow_elite_club_portal_http_port=8867)
+for template, name in (('nginx-http.conf.j2', 'mitaroku-http.conf'),
+                       ('nginx-location.conf.j2', 'mitaroku.conf')):
+    (Path(sys.argv[1]) / name).write_text(env.get_template(template).render(sample))
+PY
+cat > "$check/nginx.conf" <<'CONF'
+events {}
+http {
+    map $remote_addr $client_real_ip { default $remote_addr; }
+    include /check/mitaroku-http.conf;
+    server {
+        listen 8080;
+        include /check/mitaroku.conf;
+    }
+}
+CONF
+docker run --rm -v "$check:/check:ro" --entrypoint nginx nginx:stable -t -c /check/nginx.conf
+```
+
+Expect `the configuration file /check/nginx.conf syntax is ok`.
 
 ## Secrets (Infisical, `/hosts/zelgray-work`)
 
@@ -25,13 +85,14 @@ Read in the inventory `group_vars/all.yml`, never in the role:
 | `mitaroku-tmdb-token` | `mitaroku_tmdb_token` | TMDB read access token |
 | `mailcow-mailbox-password-noreply` | `mitaroku_smtp_password` | Shared `noreply@zelgray.work` mailbox |
 | `mitaroku-telegram-bot-token` | `mitaroku_telegram_bot_token` | Read only when `mitaroku_telegram_bot_username` is set |
+| `meow-elite-club-portal-service-registration-token` | `meow_elite_club_portal_service_registration_token` | Bearer token for the portal's service registration (generated by the portal's role) |
 
 ## Variables
 
 | Variable | Default | Description |
 |---|---|---|
 | `mitaroku_domain` | *(inventory)* `mitaroku.zelgray.work` | Public host name: `allowed_hosts`, `csrf_trusted_origins`, `public_url` |
-| `mitaroku_service_slug` | `mitaroku` | Slug the service is registered under in the portal (used by the nginx part) |
+| `mitaroku_service_slug` | `mitaroku` | Slug the service is registered under in the portal (also `X-Service-Slug` in the auth subrequest) |
 | `mitaroku_http_port` | `8870` | Port gunicorn listens on inside the container |
 | `mitaroku_data_dir` | `{{ docker_volumes_directory }}/mitaroku` | Data, config and build directory |
 | `mitaroku_web_container_name` | `mitaroku-web` | |
@@ -45,6 +106,9 @@ Read in the inventory `group_vars/all.yml`, never in the role:
 | `mitaroku_redis_maxmemory` | `128mb` | Redis memory cap (the policy is always `noeviction`) |
 | `mitaroku_edge_network` | `mitaroku-edge` | Network shared by nginx and `web`; created by infra |
 | `mitaroku_web_edge_alias` | `mitaroku-web-edge` | Name nginx uses to reach `web` on the edge network |
+| `mitaroku_nginx_custom_locations_path` | `{{ nginx_confd_path }}/{{ mitaroku_domain }}-custom-locations` | Where `mitaroku.conf` is written (created by infra) |
+| `meow_elite_club_portal_container_name` / `_http_port` | `meow-elite-club-portal` / `8867` | The portal on the shared network |
+| `nginx_docker_container_name`, `nginx_confd_path`, `nginx_custom_upstream_path` | *(inventory)* | The shared nginx container and its config directories |
 | `mitaroku_container_uid` | `10001` | uid of the app user in the image; owns `config.yaml` |
 | `mitaroku_tmpfs` | `['/tmp:rw,noexec,nosuid,size=64m']` | Must hold the 20 MB import upload |
 | `mitaroku_db_host` / `_name` / `_user` | `postgresql` / `mitaroku` / `mitaroku` | PostgreSQL connection |
@@ -56,6 +120,7 @@ Read in the inventory `group_vars/all.yml`, never in the role:
 | Tag | Effect |
 |---|---|
 | `mitaroku` | Run all tasks |
+| `mitaroku-nginx` | Only the nginx files, the reload and the portal registration |
 
 ## Usage
 

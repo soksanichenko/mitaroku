@@ -28,6 +28,16 @@ mitaroku_redis_uid: 999
 mitaroku_edge_network: 'mitaroku-edge'
 mitaroku_web_edge_alias: 'mitaroku-web-edge'
 
+# The per-domain directory is created by infra's nginx role (the domain must be in infra's
+# host_domains and in meow-elite-club-portal's gated_domains); this role only writes into it.
+mitaroku_nginx_custom_locations_path: "{{ nginx_confd_path }}/{{ mitaroku_domain }}-custom-locations"
+
+# Discord SSO gate (meow-elite-club-portal): its container name and port on the shared
+# network. nginx reaches it through `resolver` + `set`, so a portal redeploy never leaves a
+# stale address behind. mitaroku_service_slug must match the slug of the portal's service.
+meow_elite_club_portal_container_name: 'meow-elite-club-portal'
+meow_elite_club_portal_http_port: 8867
+
 # Hardening: the image runs as this uid (see sources/Dockerfile), needs no Linux
 # capabilities and writes only to /tmp (uploads over 2.5 MB spool there; the import
 # limit is 20 MB, so the tmpfs must hold it).

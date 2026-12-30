@@ -23,6 +23,7 @@ SAMPLE_VARS = {
     'playbook_dir': '/repo/ansible/playbooks',
     'docker_volumes_directory': '/opt/docker',
     'postgresql_container_name': 'postgresql',
+    'nginx_confd_path': '/opt/docker/nginx/conf.d',
     'mitaroku_domain': 'mitaroku.zelgray.work',
     'mitaroku_db_password': 'db-pass',
     'mitaroku_secret_key': 'sample-secret-key',
@@ -258,3 +259,184 @@ def test_container_carries_a_checksum_label_of_its_config(
     assert checksum_labels == ['{{ ' + registered + '.checksum }}']
     # The existing restart-on-change stays as well.
     assert registered in str(_container_args(task)['restart'])
+
+
+# --- nginx -------------------------------------------------------------------------
+
+DISCORD_HEADERS = (
+    'X-Discord-User-Id',
+    'X-Discord-Email',
+    'X-Discord-Avatar-Url',
+    'X-Discord-Access-Level',
+)
+GATE = 'auth_request /internal/zw-auth;'
+FORWARDED_HEADERS = ('Host', 'X-Real-IP', 'X-Forwarded-For', 'X-Forwarded-Proto')
+GATED_LOCATIONS = {'/', '= /settings/import/start/'}
+
+
+def _render_template(name: str, **overrides: object) -> str:
+    env = jinja2.Environment(
+        loader=jinja2.FileSystemLoader(ROLE_DIR / 'templates'),
+        undefined=jinja2.StrictUndefined,
+        keep_trailing_newline=True,
+    )
+    return env.get_template(name).render({**_defaults(), **overrides})
+
+
+def _location_blocks(rendered: str) -> dict[str, str]:
+    """Split a rendered nginx snippet into its top-level ``location`` blocks.
+
+    Returns each block's body keyed by the text between ``location`` and ``{``.
+    Braces are counted, so nested blocks stay inside their parent; comment lines
+    are dropped first because they may mention braces.
+    """
+    text = '\n'.join(
+        line for line in rendered.splitlines() if not line.lstrip().startswith('#')
+    )
+    blocks: dict[str, str] = {}
+    pos = 0
+    while match := re.compile(r'^\s*location\s+([^{]+?)\s*\{', re.M).search(text, pos):
+        depth, end = 1, match.end()
+        while depth:
+            depth += {'{': 1, '}': -1}.get(text[end], 0)
+            end += 1
+        assert match.group(1) not in blocks, f'duplicate location {match.group(1)}'
+        blocks[match.group(1)] = text[match.end() : end - 1]
+        pos = end
+    return blocks
+
+
+def _location_conf() -> dict[str, str]:
+    return _location_blocks(_render_template('nginx-location.conf.j2'))
+
+
+def _app_blocks() -> dict[str, str]:
+    """Blocks that proxy to the mitaroku web container (not to the portal)."""
+    return {k: b for k, b in _location_conf().items() if '$mitaroku_web_host' in b}
+
+
+def test_location_splitter_handles_nesting_and_comments():
+    blocks = _location_blocks(
+        '# location /ignored { }\n'
+        'location /a/ {\n    location ~ x { return 204; }\n}\n'
+        'location @b {\n    return 302 /;\n}\n'
+    )
+    assert list(blocks) == ['/a/', '@b']
+    assert 'location ~ x' in blocks['/a/']
+
+
+def test_nginx_template_clears_headers_outside_the_gate():
+    open_blocks = {k: b for k, b in _app_blocks().items() if GATE not in b}
+    assert set(open_blocks) == {'/email/', '/static/'}
+    for key, body in open_blocks.items():
+        for header in DISCORD_HEADERS:
+            assert f'proxy_set_header {header} "";' in body, (key, header)
+
+
+def test_gated_locations_set_all_four_discord_headers():
+    gated = {k: b for k, b in _app_blocks().items() if GATE in b}
+    assert set(gated) == GATED_LOCATIONS
+    for key, body in gated.items():
+        assert 'error_page 401 = @zw_login;' in body
+        for header in DISCORD_HEADERS:
+            variable = '$discord_' + header.removeprefix('X-Discord-').lower().replace(
+                '-', '_'
+            )
+            upstream = '$upstream_http_' + header.lower().replace('-', '_')
+            assert f'auth_request_set {variable} {upstream};' in body, (key, header)
+            assert f'proxy_set_header {header} {variable};' in body, (key, header)
+
+
+def test_every_proxied_location_forwards_the_scheme_and_host():
+    proxied = _app_blocks()
+    assert proxied
+    for key, body in proxied.items():
+        for header in FORWARDED_HEADERS:
+            assert f'proxy_set_header {header} ' in body, (key, header)
+        assert 'proxy_set_header X-Real-IP $client_real_ip;' in body
+        assert 'proxy_set_header Host $host;' in body
+
+
+def test_app_upstream_uses_the_edge_alias_only():
+    rendered = _render_template('nginx-location.conf.j2')
+    app_targets = re.findall(r'proxy_pass\s+(http://\$mitaroku_web_host\S*);', rendered)
+    assert len(app_targets) == len(_app_blocks())
+    assert set(app_targets) == {'http://$mitaroku_web_host:8870'}
+    assert set(re.findall(r'set \$mitaroku_web_host "([^"]*)";', rendered)) == {
+        'mitaroku-web-edge'
+    }
+    assert 'mitaroku-web"' not in rendered
+    assert 'resolver 127.0.0.11 valid=10s ipv6=off;' in rendered
+
+
+def test_import_start_has_the_upload_limit():
+    blocks = _location_conf()
+    assert 'client_max_body_size 20m;' in blocks['= /settings/import/start/']
+    others = [k for k, b in blocks.items() if 'client_max_body_size' in b]
+    assert others == ['= /settings/import/start/']
+    # nginx buffers the upload (the default) so gunicorn's sync worker is not tied up
+    # by a slow client.
+    assert all('proxy_request_buffering' not in b for b in blocks.values())
+
+
+def test_email_is_rate_limited_and_zone_is_http_level():
+    blocks = _location_conf()
+    assert 'limit_req zone=mitaroku_email burst=10 nodelay;' in blocks['/email/']
+    assert 'limit_req_status 429;' in blocks['/email/']
+    http_conf = _render_template('nginx-http.conf.j2')
+    assert 'limit_req_zone $client_real_ip zone=mitaroku_email:1m rate=30r/m;' in (
+        http_conf
+    )
+    assert 'limit_req_zone' not in _render_template('nginx-location.conf.j2')
+    assert not any('limit_req ' in b for k, b in blocks.items() if k != '/email/'), (
+        'only /email/ is rate limited'
+    )
+
+
+def test_healthz_has_no_open_location():
+    path = '/healthz/'
+    for key, body in _location_conf().items():
+        assert not key.startswith(('~', '^~')), 'regex locations are not used'
+        pattern = key.removeprefix('= ')
+        matches = (
+            key == f'= {path}' if key.startswith('= ') else path.startswith(pattern)
+        )
+        if matches and key != '/' and 'proxy_pass' in body:
+            assert GATE in body, f'{path} is served without the gate by {key}'
+    assert GATE in _location_conf()['/']
+    assert not any('healthz' in key for key in _location_conf())
+
+
+def test_portal_locations_exist():
+    blocks = _location_conf()
+    zw_auth = blocks['= /internal/zw-auth']
+    assert 'internal;' in zw_auth
+    assert 'X-Service-Slug "mitaroku"' in zw_auth
+    assert '/bridge/consume$is_args$args' in blocks['= /internal/bridge']
+    assert 'return 302 https://meow-elite.club/login' in blocks['@zw_login']
+
+
+def test_nginx_tasks_reload_nginx_and_register_with_the_portal():
+    tasks = _flatten(_load_yaml(ROLE_DIR / 'tasks' / 'nginx.yml'))
+    templates = [
+        t['ansible.builtin.template'] for t in tasks if 'ansible.builtin.template' in t
+    ]
+    assert {t['src'] for t in templates} == {
+        'nginx-location.conf.j2',
+        'nginx-http.conf.j2',
+    }
+    for task in tasks:
+        if 'ansible.builtin.template' in task:
+            assert task['notify'] == 'Reload nginx'
+            assert task['become'] is True
+    (register,) = [t for t in tasks if 'ansible.builtin.uri' in t]
+    assert register['no_log'] is True
+    assert (
+        register['ansible.builtin.uri']['body']['slug'] == '{{ mitaroku_service_slug }}'
+    )
+    handlers = _load_yaml(ROLE_DIR / 'handlers' / 'main.yml')
+    assert [h['name'] for h in handlers] == ['Reload nginx']
+    main_tasks = _load_yaml(ROLE_DIR / 'tasks' / 'main.yml')
+    last = main_tasks[-1]
+    assert last['ansible.builtin.import_tasks'] == 'nginx.yml'
+    assert last['tags'] == ['mitaroku', 'mitaroku-nginx']
