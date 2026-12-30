@@ -273,7 +273,7 @@
 
 # --- Anime mapping bootstrap (non-fatal) ------------------------------------------------
 
-# Idempotent: a no-op once the table is filled. Only anime imports need the mapping, so
+# Safe to repeat: it downloads and upserts the dataset on every deploy. Only anime imports need the mapping, so
 # a failure (for example no network) warns and the deploy goes on.
 - name: Refresh the mitaroku anime mapping
   community.docker.docker_container:

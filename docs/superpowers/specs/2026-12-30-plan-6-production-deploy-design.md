@@ -182,8 +182,8 @@ is the default.
 ## 8. One-time steps after the first deploy
 
 1. Create the secrets in Infisical (before the first run).
-2. Merge the `infra` and portal changes and deploy them (domain, certificate, DB user,
-   Redis).
+2. Merge the `infra` and portal changes and deploy them (domain and certificate, the
+   `mitaroku-edge` network, DB user).
 3. Create the Semaphore template and schedule.
 4. First deploy of mitaroku; check `/healthz/` from inside the container (through
    nginx it is gated), then sign in through the portal.
