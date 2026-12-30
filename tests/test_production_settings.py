@@ -69,13 +69,23 @@ def post_email(trusted: list[str], forwarded: bool, portal_headers) -> int:
 
 
 @pytest.mark.django_db
+def test_post_behind_proxy_passes_csrf_by_scheme_alone(alice, portal_headers):
+    # No trusted origins: the Origin matches only because the forwarded scheme
+    # (SECURE_PROXY_SSL_HEADER) and the Host make the request origin https.
+    assert post_email([], True, portal_headers) != 403
+
+
+@pytest.mark.django_db
+def test_post_without_proxy_header_is_rejected(alice, portal_headers):
+    # Differs from the test above only in the header.
+    assert post_email([], False, portal_headers) == 403
+
+
+@pytest.mark.django_db
 def test_post_behind_proxy_passes_csrf(alice, portal_headers):
     assert post_email([ORIGIN], True, portal_headers) != 403
 
 
 @pytest.mark.django_db
-def test_post_without_proxy_header_and_trusted_origin_is_rejected(
-    alice, portal_headers
-):
-    # Guards the test above against passing for the wrong reason.
-    assert post_email([], False, portal_headers) == 403
+def test_trusted_origin_admits_the_post_without_the_header(alice, portal_headers):
+    assert post_email([ORIGIN], False, portal_headers) != 403
