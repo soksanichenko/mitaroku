@@ -66,6 +66,9 @@
     log_driver: journald
     labels:
       monitoring.critical: "true"
+      # Checksum of the rendered redis.conf: if a failure stopped an earlier run before
+      # the restart, the label mismatch recreates the container on the next run.
+      mitaroku.redis-conf-checksum: "{{ _mitaroku_redis_conf.checksum }}"
   become: yes
   # The environment holds the Redis password.
   no_log: true
@@ -129,7 +132,6 @@
       - "--exclude=config.yaml"
       - "--exclude=staticfiles"
   become: yes
-  register: _mitaroku_source
   tags:
     - mitaroku
 
@@ -140,7 +142,10 @@
     build:
       path: "{{ mitaroku_data_dir }}/src"
       pull: yes
-    force_source: "{{ _mitaroku_source is changed }}"
+    # Always: tying this to the rsync result would skip a build that failed on the
+    # previous run (rsync then reports no change) and deploy the old image. The layer
+    # cache keeps an unchanged build cheap, and an unchanged image ID is not a change.
+    force_source: true
   become: yes
   tags:
     - mitaroku
@@ -232,6 +237,8 @@
       start_period: 30s
     labels:
       monitoring.critical: "true"
+      # Checksum of the rendered config.yaml (see the Redis label above).
+      mitaroku.config-checksum: "{{ _mitaroku_config.checksum }}"
   become: yes
   tags:
     - mitaroku
@@ -258,6 +265,8 @@
       - "{{ mitaroku_data_dir }}/config.yaml:/app/config.yaml:ro"
     labels:
       monitoring.critical: "true"
+      # Checksum of the rendered config.yaml (see the Redis label above).
+      mitaroku.config-checksum: "{{ _mitaroku_config.checksum }}"
   become: yes
   tags:
     - mitaroku

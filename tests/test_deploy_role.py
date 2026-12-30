@@ -126,6 +126,10 @@ def test_migration_runs_before_web_and_worker():
 
 
 def test_single_worker_task():
+    # No other task may start the worker under a different container name.
+    assert [
+        t for _, t in _container_tasks() if _container_args(t)['command'] == 'worker'
+    ] == [_task_named('mitaroku_worker_container_name')[1]]
     _, worker = _task_named('mitaroku_worker_container_name')
     for key in ('loop', 'with_items', 'with_sequence', 'scale'):
         assert key not in worker
@@ -226,3 +230,31 @@ def test_telegram_is_on_with_a_bot_username(tmp_path, monkeypatch):
     settings = _load_settings(tmp_path, monkeypatch, rendered)
     assert settings.telegram.bot_username == 'mitaroku_bot'
     assert settings.telegram.bot_token.get_secret_value() == '123456:AA-bb_CC'
+
+
+def test_image_build_is_forced_on_every_run():
+    # Tying the build to the rsync result would skip a build that failed on the run
+    # before: the next rsync reports no change and the old image is deployed.
+    (build,) = [t for t in _tasks() if 'community.docker.docker_image' in t]
+    assert build['community.docker.docker_image']['force_source'] is True
+
+
+@pytest.mark.parametrize(
+    ('container_name_var', 'registered'),
+    [
+        ('mitaroku_web_container_name', '_mitaroku_config'),
+        ('mitaroku_worker_container_name', '_mitaroku_config'),
+        ('mitaroku_redis_container_name', '_mitaroku_redis_conf'),
+    ],
+)
+def test_container_carries_a_checksum_label_of_its_config(
+    container_name_var, registered
+):
+    # A label the container does not carry yet forces a recreate, so a config change
+    # is not lost when a failure stopped the play between the render and the restart.
+    _, task = _task_named(container_name_var)
+    labels = _container_args(task)['labels']
+    checksum_labels = [v for k, v in labels.items() if k.startswith('mitaroku.')]
+    assert checksum_labels == ['{{ ' + registered + '.checksum }}']
+    # The existing restart-on-change stays as well.
+    assert registered in str(_container_args(task)['restart'])
