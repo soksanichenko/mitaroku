@@ -15,6 +15,8 @@ ALLOWED_HOSTS = config.allowed_hosts
 CSRF_TRUSTED_ORIGINS = config.csrf_trusted_origins
 CSRF_COOKIE_SECURE = not DEBUG
 SESSION_COOKIE_SECURE = not DEBUG
+# nginx terminates TLS and forwards the scheme; the CSRF origin check relies on it.
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -82,6 +84,8 @@ def middleware_for(mode: str) -> list[str]:
     return [
         'django.middleware.gzip.GZipMiddleware',
         'django.middleware.security.SecurityMiddleware',
+        # Before the auth gate, so /static/ stays public.
+        'whitenoise.middleware.WhiteNoiseMiddleware',
         'django.contrib.sessions.middleware.SessionMiddleware',
         'django.middleware.locale.LocaleMiddleware',
         'django.middleware.common.CommonMiddleware',
@@ -164,6 +168,18 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = '/static/'
-# Inside the repository root (BASE_DIR is sources/); serving it is deferred.
+# Inside the repository root (BASE_DIR is sources/); collectstatic fills it at image
+# build and WhiteNoise serves it.
 STATIC_ROOT = BASE_DIR.parent / 'staticfiles'
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {
+        # The manifest needs collectstatic, which a development checkout has not run.
+        'BACKEND': (
+            'django.contrib.staticfiles.storage.StaticFilesStorage'
+            if DEBUG
+            else 'whitenoise.storage.CompressedManifestStaticFilesStorage'
+        )
+    },
+}
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'

@@ -329,6 +329,13 @@ Docker image; shared Postgres on the VDS with a dedicated user and database; a n
 Redis container on the internal network with a password; nginx and the Ansible
 role from the `new-service-repo` and `new-nginx-service` skills.
 
+Final shape (plan 6, `2026-12-30-plan-6-production-deploy-design.md`): the site lives on
+the subdomain `mitaroku.zelgray.work`. One image runs as `web` (gunicorn) and a single
+`worker`; WhiteNoise serves `/static/`. The Redis is a container of its own
+(`volatile-lru`, AOF, a password) deployed by the application's Ansible role, not the
+shared Redis. nginx reaches `web` over the dedicated `mitaroku-edge` network, whose
+subnet is `auth.trusted_proxies`. A merge to `main` deploys through Semaphore.
+
 ## 13. Open items for the implementation plan
 
 - "Mark all as watched" on the Collection page needs a bulk add; adding one title at
@@ -342,6 +349,6 @@ role from the `new-service-repo` and `new-nginx-service` skills.
 - Portal mode: nginx must let `/email/` through without the SSO check. The one-click
   unsubscribe is posted by the recipient's mail provider, which has no session; the
   confirmation page lives under the same prefix.
-- Subdomain or subpath.
+- Decided: subdomain.
 - Verify the exact export format of each supported service. Done for Yamtrack (section 8);
   still open for IMDb and Letterboxd, which are not built.

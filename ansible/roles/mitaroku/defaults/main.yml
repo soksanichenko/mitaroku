@@ -1,0 +1,72 @@
+---
+mitaroku_domain: ""
+mitaroku_service_slug: 'mitaroku'
+mitaroku_http_port: 8870
+mitaroku_data_dir: "{{ docker_volumes_directory }}/mitaroku"
+
+# Containers. There is exactly one worker: the Telegram poll must have one consumer.
+mitaroku_web_container_name: 'mitaroku-web'
+mitaroku_worker_container_name: 'mitaroku-worker'
+mitaroku_migrate_container_name: 'mitaroku-migrate'
+mitaroku_mapping_container_name: 'mitaroku-refresh-mapping'
+mitaroku_image: 'mitaroku:local'
+# Seconds Docker waits after SIGTERM before killing the worker: a deploy during an import
+# lets the running chunk (up to about a minute) finish. The entrypoint makes SIGTERM
+# Huey's graceful signal.
+mitaroku_worker_stop_timeout: 120
+
+# Path to the project on the Ansible controller — used to sync source before build.
+mitaroku_local_source_dir: "{{ playbook_dir }}/../.."
+
+# Dedicated Redis (not the shared one, which evicts every key): it holds the Huey queue and
+# the Telegram poll offset (no TTL, never evicted) next to the provider cache (all keys
+# have a TTL, evicted first: maxmemory-policy volatile-lru), and it must persist.
+mitaroku_redis_container_name: 'mitaroku-redis'
+# renovate: datasource=docker depName=redis
+mitaroku_redis_image: 'redis:8.12.2-alpine'
+mitaroku_redis_maxmemory: '512mb'
+# The redis image runs as this uid; the data directory must belong to it.
+mitaroku_redis_uid: 999
+
+# Edge network between nginx and web, created by infra's role (this role only reads it).
+# Its subnet becomes auth.trusted_proxies, so only nginx can send the portal headers.
+mitaroku_edge_network: 'mitaroku-edge'
+mitaroku_web_edge_alias: 'mitaroku-web-edge'
+
+# The per-domain directory is created by infra's nginx role (the domain must be in infra's
+# host_domains and in meow-elite-club-portal's gated_domains); this role only writes into it.
+mitaroku_nginx_custom_locations_path: "{{ nginx_confd_path }}/{{ mitaroku_domain }}-custom-locations"
+
+# Discord SSO gate (meow-elite-club-portal): its container name and port on the shared
+# network. nginx reaches it through `resolver` + `set`, so a portal redeploy never leaves a
+# stale address behind. mitaroku_service_slug must match the slug of the portal's service.
+meow_elite_club_portal_container_name: 'meow-elite-club-portal'
+meow_elite_club_portal_http_port: 8867
+
+# Hardening: the image runs as this uid (see sources/Dockerfile), needs no Linux
+# capabilities and writes only to /tmp (uploads over 2.5 MB spool there; the import
+# limit is 20 MB, so the tmpfs must hold it).
+mitaroku_container_uid: 10001
+mitaroku_cap_drop:
+  - ALL
+mitaroku_security_opts:
+  - no-new-privileges:true
+mitaroku_tmpfs:
+  - /tmp:rw,noexec,nosuid,size=64m
+
+# Database: user and database are created by infra's postgresql role.
+mitaroku_db_host: "{{ postgresql_container_name }}"
+mitaroku_db_name: 'mitaroku'
+mitaroku_db_user: 'mitaroku'
+
+# Outgoing mail through the shared Mailcow, with the same noreply@ mailbox as the
+# neighbours. The password comes from inventory (mitaroku_smtp_password).
+mitaroku_smtp_host: "mail.zelgray.work"
+mitaroku_smtp_port: 587
+mitaroku_smtp_username: "noreply@zelgray.work"
+mitaroku_smtp_from: "noreply@zelgray.work"
+
+# Telegram notifications are off while the bot username is empty. The token comes from
+# inventory (mitaroku_telegram_bot_token) and is read only when this is set.
+mitaroku_telegram_bot_username: ''
+...

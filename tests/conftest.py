@@ -1,6 +1,7 @@
 """Shared fixtures."""
 
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
 
 import httpx
@@ -8,6 +9,7 @@ import pytest
 from accounts.models import User
 from catalog.models import ExternalId, Title
 from catalog.sync.common import Clients
+from django.conf import settings
 from django.core.management import call_command
 from django.test import override_settings
 from django.utils import timezone
@@ -39,6 +41,23 @@ PORTAL = {
 def compiled_messages() -> None:
     """Compile the .po files so translations can be asserted."""
     call_command('compilemessages', verbosity=0)
+
+
+@pytest.fixture(autouse=True)
+def plain_static_storage(request) -> Iterator[None]:
+    """Render ``{% static %}`` without a built manifest, unless the test is a
+    ``manifest`` test that builds its own."""
+    if request.node.get_closest_marker('manifest'):
+        yield
+        return
+    storages = {
+        **settings.STORAGES,
+        'staticfiles': {
+            'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'
+        },
+    }
+    with override_settings(STORAGES=storages):
+        yield
 
 
 @pytest.fixture

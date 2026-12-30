@@ -1,0 +1,9 @@
+---
+- name: Deploy mitaroku
+  hosts: vds
+  pre_tasks:
+    - name: Load Infisical secrets
+      import_tasks: pre_tasks/infisical.yml
+  roles:
+    - mitaroku
+...

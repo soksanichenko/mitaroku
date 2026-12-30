@@ -66,7 +66,8 @@ environment variables prefixed `MITAROKU_`, with `__` between nested keys, for e
   nginx change and no public endpoint are needed. The token is only in the request URL,
   and the log filter keeps the `httpx` request line out of the logs.
 - `python sources/manage.py collectstatic` writes to `staticfiles/` (git-ignored).
-  Serving `/static/` in production is deferred to plan 6.
+  In production WhiteNoise serves `/static/` from `STATIC_ROOT`; the Docker image runs
+  `collectstatic` at build time (see Deployment).
 
 ## Authentication
 
@@ -265,8 +266,8 @@ and listed in the report. IMDb and Letterboxd imports are not built.
 
 - An import is a background job: `run_huey` must be running. A TMDB token is required
   (`providers.tmdb_token`); an import is refused up front without it. AniList needs no
-  key. In production the web server must accept request bodies up to 20 MB on
-  `settings/import/start/` (nginx `client_max_body_size 20m;`). A new instance needs the
+  key. In production nginx accepts request bodies up to 20 MB on
+  `settings/import/start/` only (see Deployment). A new instance needs the
   anime id mapping loaded first (`manage.py refresh_mapping`, which the worker then repeats
   every Monday at 03:30 UTC); without it every anime row is reported as not found.
 - Limits: 20 MB, 50,000 rows, 5 imports per 24 hours, one at a time. A job that has
@@ -309,6 +310,88 @@ The Export page offers two files, and says on the page what each one loses:
   id are not exported, movies and shows that have no TMDB id are not exported, and
   viewings of episodes that have not aired yet are left out. Cells that start with `=`, `+`, `-` or
   `@` get a leading `'` so a spreadsheet cannot run them as formulas.
+
+## Deployment
+
+Production runs at `https://mitaroku.zelgray.work` on the VDS. One image is built from
+`sources/` on the VDS by the Ansible role in `ansible/roles/mitaroku` (its README lists
+every variable and task) and runs as three long-lived containers: `mitaroku-web`
+(gunicorn, 2 workers with 4 threads each, port 8870), `mitaroku-worker` (`run_huey`,
+exactly one, because it also polls Telegram) and `mitaroku-redis` (a Redis of its own
+with AOF and a 512 MB cap; its policy is `volatile-lru`, so a full Redis evicts only
+keys with a TTL, the provider cache, and never the Huey queue or the Telegram poll
+offset). A one-off migrate container
+runs before web and worker are touched, so a failed migration stops the deploy with the
+old containers still up; a one-off `refresh-mapping` run follows them and only warns on
+failure. WhiteNoise serves the static files that `collectstatic` collected during the
+image build. Web and worker join the shared `active` network (for PostgreSQL and
+Redis); web also joins the dedicated `mitaroku-edge` network, shared only with nginx,
+and nginx reaches it through the alias `mitaroku-web-edge`. The subnet of that network
+becomes `auth.trusted_proxies`, so only nginx can send the `X-Discord-*` headers; the
+app answers 403 to them from any other peer. nginx puts the whole site behind the SSO
+portal, except `/email/` (open, rate limited), `/static/` (open) and the portal bridge.
+`/healthz/` is gated like everything else, because it names the failing dependency; the
+container healthcheck calls it directly on port 8870. Request bodies are limited to
+1 MB, except 20 MB on `settings/import/start/` (and on the auth subrequest that guards
+it).
+
+### One-time steps
+
+1. Create the secrets in Infisical (project of the neighbouring services, path
+   `/hosts/zelgray-work`): `mitaroku-db-password`, `mitaroku-secret-key`,
+   `mitaroku-redis-password` and `mitaroku-tmdb-token`. The deploy also reads
+   `mailcow-mailbox-password-noreply` (the shared `noreply@zelgray.work` mailbox) and
+   `meow-elite-club-portal-service-registration-token`, which already exist.
+   `mitaroku-telegram-bot-token` is optional: it is read only when
+   `mitaroku_telegram_bot_username` is set (Telegram is off by default).
+2. Merge and apply the `infra` change: `mitaroku.zelgray.work` in `host_domains`, the
+   `mitaroku-edge` network created by the `docker` role and added to the VDS
+   `nginx_networks`, and the `mitaroku` PostgreSQL user and database. Run, from infra's
+   `ansible/`, `playbooks/nginx-certbot.yml` (its `docker` role runs before `nginx`, so
+   the network exists when nginx is recreated with it) and `playbooks/postgresql.yml`.
+   A standalone `playbooks/nginx.yml` before the network exists fails with "network not
+   found". The mitaroku deploy fails with a clear message while the network does not
+   exist.
+3. Merge and apply the portal change: `mitaroku.zelgray.work` in
+   `meow_elite_club_portal_gated_domains`.
+4. In Semaphore create the template `mitaroku` with a polling schedule of 5 minutes
+   whose `repository_id` is this repository.
+5. Run the first deploy (merge to `main`, or the manual command below). It registers
+   the service with the portal.
+6. In the portal's admin (`https://meow-elite.club/admin/services`) grant yourself and
+   the intended members access to `mitaroku`: registration only creates the service,
+   and `/auth` answers 403 until a `ServiceAccess` grant exists for the user or guild.
+7. Check that:
+   - the containers are healthy: `docker inspect --format '{{.State.Health.Status}}'
+     mitaroku-web mitaroku-redis`;
+   - the site asks for the portal login, and a page loads with its CSS after signing in;
+   - `/healthz/` through nginx is gated (it asks for the login too); from inside the
+     container it answers 200;
+   - a forged `X-Discord-User-Id` header on `/static/` and on `/email/` logs nobody in;
+   - a small import runs to completion;
+   - `refresh_mapping` filled the table (the deploy printed no mapping warning).
+8. Import the real Yamtrack file from Settings > Data.
+
+### Manual deploy
+
+```bash
+cd ansible
+ansible-galaxy install -r ../requirements.yml
+ansible-playbook -i inventories/zelgray.work playbooks/deploy.yml
+```
+
+The playbook reads the Infisical machine identity from the environment:
+`INFISICAL_API_URL`, `INFISICAL_CLIENT_ID` and `INFISICAL_CLIENT_SECRET`. Add
+`-e docker_force_recreate=true` to recreate the containers.
+
+### Updating
+
+A merge to `main` deploys through Semaphore. Every run rebuilds the image (the layer
+cache keeps an unchanged build cheap), and a changed image or `config.yaml` recreates or
+restarts the containers. `refresh_mapping` also runs on every deploy: it always downloads
+and loads the dataset, so a failure only prints a warning. A deploy restarts the worker
+and Docker gives it up to 2 minutes to finish a running import chunk, so avoid merging
+to `main` during a long import.
 
 ## License
 

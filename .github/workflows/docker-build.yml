@@ -1,0 +1,34 @@
+---
+name: Docker Build
+
+on:
+  pull_request:
+    paths:
+      - 'sources/**'
+      - '.github/workflows/docker-build.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'sources/**'
+      - '.github/workflows/docker-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: docker build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Build the image (no push)
+        run: docker build -t mitaroku:ci sources/
+
+      - name: Check that an unknown entrypoint mode exits with status 2
+        run: |
+          set +e
+          docker run --rm mitaroku:ci nonsense
+          status=$?
+          echo "exit status: ${status}"
+          test "${status}" -eq 2

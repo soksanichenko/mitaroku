@@ -28,3 +28,17 @@ updates:
           - "major"
           - "minor"
           - "patch"
+
+  - package-ecosystem: "docker"
+    directory: "/sources"
+    schedule:
+      interval: "weekly"
+    target-branch: "main"
+    groups:
+      docker-dependencies:
+        patterns:
+          - "*"
+        update-types:
+          - "major"
+          - "minor"
+          - "patch"
