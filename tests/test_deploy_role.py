@@ -310,9 +310,31 @@ def _location_conf() -> dict[str, str]:
     return _location_blocks(_render_template('nginx-location.conf.j2'))
 
 
-def _app_blocks() -> dict[str, str]:
-    """Blocks that proxy to the mitaroku web container (not to the portal)."""
-    return {k: b for k, b in _location_conf().items() if '$mitaroku_web_host' in b}
+# The two locations that proxy to the portal; every other proxy_pass goes to the app.
+PORTAL_LOCATIONS = {'= /internal/zw-auth', '= /internal/bridge'}
+APP_UPSTREAM = 'http://$mitaroku_web_host:8870'
+
+
+def _proxy_blocks(blocks: dict[str, str]) -> dict[str, str]:
+    """Blocks that proxy anywhere but to the portal, however they name the target."""
+    return {
+        k: b
+        for k, b in blocks.items()
+        if 'proxy_pass' in b and k not in PORTAL_LOCATIONS
+    }
+
+
+def _assert_open_blocks_clear_headers(blocks: dict[str, str]) -> None:
+    for key, body in _proxy_blocks(blocks).items():
+        if GATE not in body:
+            for header in DISCORD_HEADERS:
+                assert f'proxy_set_header {header} "";' in body, (key, header)
+
+
+def _assert_only_the_edge_alias_upstream(rendered: str) -> None:
+    for key, body in _proxy_blocks(_location_blocks(rendered)).items():
+        targets = re.findall(r'proxy_pass\s+(\S+);', body)
+        assert targets == [APP_UPSTREAM], (key, targets)
 
 
 def test_location_splitter_handles_nesting_and_comments():
@@ -326,15 +348,14 @@ def test_location_splitter_handles_nesting_and_comments():
 
 
 def test_nginx_template_clears_headers_outside_the_gate():
-    open_blocks = {k: b for k, b in _app_blocks().items() if GATE not in b}
-    assert set(open_blocks) == {'/email/', '/static/'}
-    for key, body in open_blocks.items():
-        for header in DISCORD_HEADERS:
-            assert f'proxy_set_header {header} "";' in body, (key, header)
+    blocks = _location_conf()
+    open_blocks = {k for k, b in _proxy_blocks(blocks).items() if GATE not in b}
+    assert open_blocks == {'/email/', '/static/'}
+    _assert_open_blocks_clear_headers(blocks)
 
 
 def test_gated_locations_set_all_four_discord_headers():
-    gated = {k: b for k, b in _app_blocks().items() if GATE in b}
+    gated = {k: b for k, b in _proxy_blocks(_location_conf()).items() if GATE in b}
     assert set(gated) == GATED_LOCATIONS
     for key, body in gated.items():
         assert 'error_page 401 = @zw_login;' in body
@@ -348,8 +369,8 @@ def test_gated_locations_set_all_four_discord_headers():
 
 
 def test_every_proxied_location_forwards_the_scheme_and_host():
-    proxied = _app_blocks()
-    assert proxied
+    proxied = _proxy_blocks(_location_conf())
+    assert len(proxied) == 4
     for key, body in proxied.items():
         for header in FORWARDED_HEADERS:
             assert f'proxy_set_header {header} ' in body, (key, header)
@@ -359,21 +380,30 @@ def test_every_proxied_location_forwards_the_scheme_and_host():
 
 def test_app_upstream_uses_the_edge_alias_only():
     rendered = _render_template('nginx-location.conf.j2')
-    app_targets = re.findall(r'proxy_pass\s+(http://\$mitaroku_web_host\S*);', rendered)
-    assert len(app_targets) == len(_app_blocks())
-    assert set(app_targets) == {'http://$mitaroku_web_host:8870'}
-    assert set(re.findall(r'set \$mitaroku_web_host "([^"]*)";', rendered)) == {
+    _assert_only_the_edge_alias_upstream(rendered)
+    assert re.findall(r'set \$mitaroku_web_host "([^"]*)";', rendered) == [
         'mitaroku-web-edge'
-    }
+    ] * len(_proxy_blocks(_location_blocks(rendered)))
     assert 'mitaroku-web"' not in rendered
     assert 'resolver 127.0.0.11 valid=10s ipv6=off;' in rendered
 
 
-def test_import_start_has_the_upload_limit():
+def test_body_limits_are_small_except_for_the_import_and_its_auth_subrequest():
+    rendered = _render_template('nginx-location.conf.j2')
     blocks = _location_conf()
     assert 'client_max_body_size 20m;' in blocks['= /settings/import/start/']
-    others = [k for k, b in blocks.items() if 'client_max_body_size' in b]
-    assert others == ['= /settings/import/start/']
+    # nginx applies the limit to the auth subrequest too, which carries the original
+    # Content-Length: without this the import upload is refused there with a 413.
+    assert 'client_max_body_size 20m;' in blocks['= /internal/zw-auth']
+    others = [
+        k
+        for k, b in blocks.items()
+        if 'client_max_body_size' in b
+        and k not in {'= /settings/import/start/', '= /internal/zw-auth'}
+    ]
+    assert others == []
+    # Every other path gets a small limit whatever infra's http-level value is.
+    assert re.findall(r'^client_max_body_size (\S+);$', rendered, re.M) == ['1m']
     # nginx buffers the upload (the default) so gunicorn's sync worker is not tied up
     # by a slow client.
     assert all('proxy_request_buffering' not in b for b in blocks.values())
@@ -436,6 +466,14 @@ def test_nginx_tasks_reload_nginx_and_register_with_the_portal():
     )
     handlers = _load_yaml(ROLE_DIR / 'handlers' / 'main.yml')
     assert [h['name'] for h in handlers] == ['Reload nginx']
+    # A failed registration must not leave nginx on the old config: the next run sees
+    # unchanged templates and would never notify the handler.
+    flush = [i for i, t in enumerate(tasks) if 'ansible.builtin.meta' in t]
+    assert [tasks[i]['ansible.builtin.meta'] for i in flush] == ['flush_handlers']
+    assert flush[0] < tasks.index(register)
+    assert flush[0] > max(
+        i for i, t in enumerate(tasks) if 'ansible.builtin.template' in t
+    )
     main_tasks = _load_yaml(ROLE_DIR / 'tasks' / 'main.yml')
     last = main_tasks[-1]
     assert last['ansible.builtin.import_tasks'] == 'nginx.yml'

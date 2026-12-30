@@ -21,6 +21,14 @@
     - mitaroku
     - mitaroku-nginx
 
+# Reload now, not at the end of the play: if the registration fails, the next run sees
+# unchanged templates and would never notify the handler.
+- name: Reload nginx before registering with the portal
+  ansible.builtin.meta: flush_handlers
+  tags:
+    - mitaroku
+    - mitaroku-nginx
+
 - name: Register mitaroku with the Discord SSO portal
   ansible.builtin.uri:
     url: https://meow-elite.club/api/services/register

@@ -13,8 +13,14 @@
 # /healthz/ has no open location on purpose (it names the failing dependency): it is
 # served by the gated `location /`. The container healthcheck bypasses nginx.
 #
+# Body limit: this file sets 1m for the whole server block, whatever infra's http-level
+# value is, and raises it only where an upload must pass: the import start and the auth
+# subrequest that guards it (see below).
+#
 # proxy_request_buffering stays on (the default): gunicorn's sync worker times out after
 # 30 s, so nginx must absorb a slow client upload before the app sees the request.
+
+client_max_body_size 1m;
 
 location / {
     auth_request /internal/zw-auth;
@@ -37,8 +43,7 @@ location / {
     proxy_set_header X-Discord-Access-Level $discord_access_level;
 }
 
-# The only path that takes a large body (the import upload); everywhere else keeps
-# nginx's default limit.
+# The only app path that takes a large body (the import upload).
 location = /settings/import/start/ {
     client_max_body_size 20m;
     auth_request /internal/zw-auth;
@@ -98,6 +103,11 @@ location /static/ {
 
 location = /internal/zw-auth {
     internal;
+    # The auth subrequest carries the original request's Content-Length and nginx applies
+    # client_max_body_size to it too: without this the import upload is refused here
+    # (413 -> 500) once the limit above is below the upload size. The body itself is not
+    # forwarded (proxy_pass_request_body off).
+    client_max_body_size 20m;
     resolver 127.0.0.11 valid=10s ipv6=off;
     set $meow_elite_club_portal_host "{{ meow_elite_club_portal_container_name }}";
     proxy_pass http://$meow_elite_club_portal_host:{{ meow_elite_club_portal_http_port }}/auth;

@@ -26,11 +26,12 @@ The domain (`{{ mitaroku_domain }}`) must already be in infra's `host_domains` a
 | Location | Gate | Notes |
 |---|---|---|
 | `/` | portal | Everything, including `/healthz/` (it names the failing dependency, so it is not open) |
-| `= /settings/import/start/` | portal | The only place with `client_max_body_size 20m` |
+| `= /settings/import/start/` | portal | The only app path with `client_max_body_size 20m` (the rest of the server block is `1m`, set in the file, whatever infra's http-level value is) |
 | `/email/` | open | One-click unsubscribe and confirmation (signed token); `limit_req` 30 r/min per client, burst 10, status 429 |
 | `/static/` | open | Assets |
 | `= /internal/zw-auth`, `= /internal/bridge`, `@zw_login` | | The portal's auth subrequest, ticket bridge and login redirect (as in the neighbouring services) |
 
+- `= /internal/zw-auth` also has `client_max_body_size 20m`: nginx applies the limit to the auth subrequest, which carries the original `Content-Length`, so without it the import upload fails with a 500 once the server-level limit is lower than the upload.
 - On gated locations `X-Discord-User-Id`, `-Email`, `-Avatar-Url` and `-Access-Level` come from the portal's reply (`auth_request_set`). On the open locations all four are set to an empty string, which makes nginx drop them, so a client cannot supply them.
 - nginx reaches `web` through `resolver 127.0.0.11` and the alias `{{ mitaroku_web_edge_alias }}` on the edge network, never through the container name: that name also resolves on the shared network, and the connection would not come from `auth.trusted_proxies`.
 - `proxy_request_buffering` stays on, so a slow upload is absorbed by nginx and not by gunicorn's sync worker.
