@@ -1,4 +1,7 @@
+from urllib.parse import quote
+
 import pytest
+from accounts.portal import decode_display_name
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 
@@ -135,3 +138,67 @@ def test_an_anonymous_htmx_request_still_gets_401(client):
     response = client.post('/library/', HTTP_HX_REQUEST='true')
     assert response.status_code == 401
     assert 'HX-Redirect' not in response
+
+
+def test_display_name_header_sets_first_name(client, portal_headers):
+    portal_headers['HTTP_X_DISCORD_DISPLAY_NAME'] = quote('Кира ✨', safe='')
+    client.get('/library/', **portal_headers)
+    user = User.objects.get(discord_id='1001')
+    assert user.first_name == 'Кира ✨'
+    assert user.get_full_name() == 'Кира ✨'
+    assert user.username == '1001'
+
+
+def test_missing_display_name_keeps_the_stored_name(client, portal_headers):
+    portal_headers['HTTP_X_DISCORD_DISPLAY_NAME'] = 'Kira'
+    client.get('/library/', **portal_headers)
+    del portal_headers['HTTP_X_DISCORD_DISPLAY_NAME']
+    client.get('/library/', **portal_headers)
+    assert User.objects.get(discord_id='1001').first_name == 'Kira'
+
+
+def test_a_new_display_name_replaces_the_old_one(client, portal_headers):
+    portal_headers['HTTP_X_DISCORD_DISPLAY_NAME'] = 'Kira'
+    client.get('/library/', **portal_headers)
+    portal_headers['HTTP_X_DISCORD_DISPLAY_NAME'] = 'Kira2'
+    client.get('/library/', **portal_headers)
+    assert User.objects.get(discord_id='1001').first_name == 'Kira2'
+
+
+def test_an_undecodable_display_name_is_ignored_not_fatal(client, portal_headers):
+    portal_headers['HTTP_X_DISCORD_DISPLAY_NAME'] = 'Kira'
+    client.get('/library/', **portal_headers)
+    portal_headers['HTTP_X_DISCORD_DISPLAY_NAME'] = '%FF%FE'
+    response = client.get('/library/', **portal_headers)
+    assert response.status_code == 200
+    assert User.objects.get(discord_id='1001').first_name == 'Kira'
+
+
+def test_the_same_nickname_gives_two_separate_users(client, portal_headers):
+    portal_headers['HTTP_X_DISCORD_DISPLAY_NAME'] = 'Kira'
+    client.get('/library/', **portal_headers)
+    portal_headers['HTTP_X_DISCORD_USER_ID'] = '1002'
+    client.get('/library/', **portal_headers)
+    assert User.objects.filter(first_name='Kira').count() == 2
+
+
+@pytest.mark.parametrize(
+    ('raw', 'expected'),
+    [
+        ('Kira', 'Kira'),
+        (quote('Кира ✨', safe=''), 'Кира ✨'),
+        ('100%25', '100%'),
+        ('a%2Fb%20c', 'a/b c'),
+        ('%20%20Kira%20', 'Kira'),
+        ('Ki%0Ara%00', 'Kira'),
+        ('Ki%E2%80%A8ra', 'Kira'),
+        (quote('👨\u200d👩\u200d👧', safe=''), '👨\u200d👩\u200d👧'),
+        ('x' * 200, 'x' * 150),
+        ('%E0%A4%A', ''),
+        ('%FF', ''),
+        ('%20%20', ''),
+        ('', ''),
+    ],
+)
+def test_decode_display_name(raw, expected):
+    assert decode_display_name(raw) == expected
