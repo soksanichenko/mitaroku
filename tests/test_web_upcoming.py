@@ -106,14 +106,14 @@ def test_an_item_shows_the_episode_the_date_and_the_status(
     EpisodeTranslation.objects.create(
         episode=episodes[2], language='en', name='The Return'
     )
-    track(alice, title, 'planned')
+    track(alice, title)
     watch(alice, episodes[0], episodes[1])
     html = upcoming(client, portal_headers)
     item = dict(SECTION.findall(html))['week']
     assert f'href="/titles/{title.pk}/"' in item
     assert 'S1E3 · The Return' in item
     assert 'Sat, Oct 24' in item
-    assert 'Plan to watch' in item
+    assert 'Watching' in item
     assert 'mt-poster--thumb' in item
 
 
@@ -142,7 +142,7 @@ def test_the_episode_name_follows_the_metadata_language(
 
 def test_a_movie_is_a_premiere(client, portal_headers, alice, today):
     movie = make_movie('Premiere', release_offset=12, status='upcoming')
-    track(alice, movie, 'planned')
+    track(alice, movie)
     html = upcoming(client, portal_headers)
     assert groups(html) == {'later': ['Premiere']}
     assert 'Movie premiere' in html
@@ -163,18 +163,16 @@ def test_a_released_or_watched_movie_is_not_listed(
 ):
     track(alice, make_movie('Out', release_offset=-3))
     seen = make_movie('Seen', release_offset=5, status='upcoming')
-    track(alice, seen, 'planned')
+    track(alice, seen)
     WatchEvent.objects.create(user=alice, title=seen, watched_at=datetime.now(UTC))
     assert 'mt-up-name' not in upcoming(client, portal_headers)
 
 
-def test_only_watching_and_planned_titles_appear(client, portal_headers, alice, today):
+def test_only_watching_titles_appear(client, portal_headers, alice, today):
     for status in ('watching', 'planned', 'completed', 'dropped'):
         track(alice, show_airing(f'Is {status}', 3)[0], status)
     show_airing('Not tracked', 3)
-    assert groups(upcoming(client, portal_headers)) == {
-        'week': ['Is planned', 'Is watching']
-    }
+    assert groups(upcoming(client, portal_headers)) == {'week': ['Is watching']}
 
 
 def test_other_users_titles_do_not_appear(client, portal_headers, alice, bob, today):
@@ -228,7 +226,7 @@ def test_the_query_count_does_not_grow_with_the_titles(
         title, episode = show_airing(f'Show {index}', index % 25 - 3)
         EpisodeTranslation.objects.create(episode=episode, language='en', name='Ep')
         TitleTranslation.objects.create(title=title, language='en', name='T')
-        track(alice, title, 'planned' if index % 2 else 'watching')
+        track(alice, title)
     many = count()
     assert many == one
     # The empty page runs the login queries and the entries; a page with titles
@@ -241,7 +239,7 @@ def test_upcoming_is_translated_to_russian(client, portal_headers, alice, today)
     alice.profile.save()
     for name, offset in (('A', 0), ('B', 1), ('C', 3), ('D', 20), ('E', None)):
         track(alice, show_airing(name, offset)[0])
-    track(alice, make_movie('M', release_offset=9, status='upcoming'), 'planned')
+    track(alice, make_movie('M', release_offset=9, status='upcoming'))
     html = upcoming(client, portal_headers)
     for text in (
         'Сегодня',
@@ -253,7 +251,6 @@ def test_upcoming_is_translated_to_russian(client, portal_headers, alice, today)
         'Серия 1',
         'Премьера фильма',
         'Смотрю',
-        'Буду смотреть',
         'Пн, 19 окт.',
         'Вт, 20 окт.',
         'Чт, 22 окт.',

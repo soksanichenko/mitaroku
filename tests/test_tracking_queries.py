@@ -195,9 +195,8 @@ def test_upcoming_orders_dated_first_and_skips_ended_undated(alice):
     film = make_movie('Film', release_offset=30, status='upcoming')
     old_film = make_movie('Old film', release_offset=-5)
     unannounced = make_movie('Unannounced', release_offset=None, status='upcoming')
-    for title in (soon, undated, ended, film, old_film):
+    for title in (soon, undated, ended, film, old_film, unannounced):
         add(alice, title)
-    add(alice, unannounced, LibraryEntry.Status.PLANNED)
     add(alice, completed, LibraryEntry.Status.COMPLETED)
 
     items = queries.upcoming(alice, today=TODAY)
@@ -212,7 +211,39 @@ def test_upcoming_orders_dated_first_and_skips_ended_undated(alice):
     assert items[1].episode is None
     assert items[2].episode is None
     assert items[3].episode.number == 2
-    assert [i.status for i in items] == ['watching', 'watching', 'planned', 'watching']
+    assert {i.status for i in items} == {'watching'}
+
+
+def test_upcoming_leaves_out_plan_to_watch_titles(alice):
+    planned = LibraryEntry.Status.PLANNED
+    dated, _, _ = make_show('Dated', dated=(-3, 4), extra=False)
+    undated, _, _ = make_show('Undated', dated=(-3, None), extra=False)
+    film = make_movie('Dated film', release_offset=10, status='upcoming')
+    unannounced = make_movie('Unannounced', release_offset=None, status='upcoming')
+    for title in (dated, undated, film, unannounced):
+        add(alice, title, planned)
+    assert queries.upcoming(alice, today=TODAY) == []
+
+
+def test_upcoming_keeps_watching_titles_next_to_planned_ones(alice):
+    watching, eps, _ = make_show('Watching', dated=(-3, 4), extra=False)
+    planned, _, _ = make_show('Planned', dated=(-3, 4), extra=False)
+    add(alice, watching)
+    add(alice, planned, LibraryEntry.Status.PLANNED)
+    (item,) = queries.upcoming(alice, today=TODAY)
+    assert (item.title, item.episode, item.status) == (watching, eps[1], 'watching')
+
+
+def test_upcoming_follows_the_status_of_the_title(alice):
+    title, _, _ = make_show(dated=(-3, 4), extra=False)
+    entry = add(alice, title, LibraryEntry.Status.PLANNED)
+    assert queries.upcoming(alice, today=TODAY) == []
+    entry.status = LibraryEntry.Status.WATCHING
+    entry.save()
+    assert [i.title for i in queries.upcoming(alice, today=TODAY)] == [title]
+    entry.status = LibraryEntry.Status.PLANNED
+    entry.save()
+    assert queries.upcoming(alice, today=TODAY) == []
 
 
 def test_upcoming_includes_an_episode_aired_today(alice):
