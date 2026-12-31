@@ -78,6 +78,15 @@ def test_menu_button_shows_the_avatar_image_when_there_is_one(client, portal_hea
     assert 'referrerpolicy="no-referrer"' in button
 
 
+def test_avatar_fallback_does_not_wait_for_alpine(client, portal_headers):
+    # An image that fails while the page is still parsing fires its error event before
+    # Alpine (loaded with defer) has started, so the handler must be a native one.
+    html = client.get('/library/', **portal_headers).content.decode()
+    button = _avatar_button(html)
+    assert 'onerror="this.remove()"' in button
+    assert '@error' not in button
+
+
 def test_menu_button_falls_back_to_initials_without_an_avatar(client, portal_headers):
     portal_headers['HTTP_X_DISCORD_AVATAR_URL'] = ''
     portal_headers['HTTP_X_DISCORD_DISPLAY_NAME'] = 'Kira%20Stone'

@@ -78,7 +78,9 @@ Anti-goals:
   change.
 - The menu button shows the avatar image when `user.avatar_url` is set, else the
   initials. The image has an empty `alt`, `referrerpolicy="no-referrer"` and falls back
-  to the initials if it fails to load.
+  to the initials if it fails to load. The handler is the native `onerror` attribute, not an
+  Alpine `@error`: an image that fails while the page is still parsing fires its error
+  before Alpine (loaded with `defer`) has started.
 - mitaroku sets no Content Security Policy, so the Discord CDN host needs no allowance.
 
 ## 6. Rollout
@@ -87,7 +89,12 @@ Anti-goals:
    as for the earlier session columns.
 2. mitaroku PR merged, then `deploy.yml` run (or Semaphore). The nginx location file is
    rendered by the role, so one deploy carries both the nginx and the app change.
-3. The owner logs in to the portal again so the new session holds the name.
+3. The owner logs out on the portal home page (this ends all their sessions, including
+   the gated services' `zw_session`), then opens mitaroku and logs in through Discord.
+   A plain "log in again" is not enough: the portal skips Discord while a valid
+   `portal_session` exists and copies the old, nameless session through the bridge, and
+   an existing `zw_session` stays in use until it expires (7 days). mitaroku's menu has
+   no "Log out" item, because the production config sets no `portal_logout_url`.
 
 ## 7. What is left to the builder
 

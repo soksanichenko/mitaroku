@@ -95,4 +95,4 @@
 - [ ] **Step 1:** Portal: push `feat/display-name-header`, open the PR (body ends with the Claude Code line), wait for CI green, squash-merge (pre-approved); check Semaphore deployed it and the migration ran (`/auth` still 401 without a session, portal login works).
 - [ ] **Step 2:** mitaroku: push `feat/discord-display-name` with the design doc and this plan, open the PR, wait for CI green, squash-merge (pre-approved).
 - [ ] **Step 3:** Deploy mitaroku from this machine (`cd ansible && ansible-playbook -i inventories/zelgray.work playbooks/deploy.yml`) unless the Semaphore template already does it; verify `curl -sI https://mitaroku.zelgray.work/` still redirects to the portal and the containers are healthy.
-- [ ] **Step 4:** Tell the owner to log in again through the portal so the new session carries the name; update the project memory.
+- [ ] **Step 4:** Tell the owner to log out on the portal home page and then open mitaroku and log in through Discord again (a plain re-login keeps the old nameless session); update the project memory.
