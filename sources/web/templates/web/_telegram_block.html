@@ -3,9 +3,13 @@ The Telegram block of the settings (web.views.telegram), shown only while the op
 configured the bot. While the state is "waiting" the body polls the status URL every few
 seconds; the status answers 204 until the chat is connected and then asks HTMX to go to the settings (a GET).
 The one-time link is in the context only for the response to the connect POST.
+The connect form posts through HTMX and swaps only this block (#telegram-section). When the
+POST came from HTMX (telegram_autoopen) the link clicks itself: the click on the button is
+the user's gesture, so the browser lets it open Telegram, and the button does what the link
+does. A plain POST (no script) renders the page with the link to click, as before.
 {% endcomment %}
 {% if telegram_shown %}
-<section class="mt-set-section" aria-labelledby="set-telegram">
+<section id="telegram-section" class="mt-set-section" aria-labelledby="set-telegram">
   <h2 id="set-telegram" class="mt-set-title">{% trans 'Telegram' %}</h2>
   <div class="mt-set-body"{% if telegram_state == 'waiting' %} hx-get="{% url 'settings_telegram_status' %}" hx-trigger="every 3s" hx-swap="none"{% endif %}>
     {% if telegram_toggle_error %}
@@ -35,14 +39,14 @@ The one-time link is in the context only for the response to the connect POST.
     {% if telegram_state == 'waiting' %}
     <p class="mt-set-pending" role="status">{% trans 'Waiting for you to press Start in Telegram.' %}</p>
     {% if telegram_link %}
-    <p class="mt-set-note"><a href="{{ telegram_link }}" target="_blank" rel="noopener">{% trans 'Open in Telegram' %}</a></p>
+    <p class="mt-set-note"><a href="{{ telegram_link }}" target="_blank" rel="noopener"{% if telegram_autoopen %} x-data x-init="$nextTick(() => $el.click())"{% endif %}>{% trans 'Open in Telegram' %}</a></p>
     {% endif %}
     {% elif telegram_state == 'blocked' %}
     <p class="mt-set-note" role="status">{% trans 'Telegram was switched off because the bot was blocked. Connect again to resume.' %}</p>
     {% else %}
     <p class="mt-set-note">{% trans 'Get new notifications in a chat with the mitaroku bot.' %}</p>
     {% endif %}
-    <form class="mt-set-form" method="post" action="{% url 'settings_telegram' %}">
+    <form class="mt-set-form" method="post" action="{% url 'settings_telegram' %}" hx-post="{% url 'settings_telegram' %}" hx-target="#telegram-section" hx-select="#telegram-section" hx-swap="outerHTML" hx-sync="this:drop">
       {% csrf_token %}
       <input type="hidden" name="action" value="connect">
       <div class="mt-set-actions">

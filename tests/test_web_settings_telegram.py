@@ -372,3 +372,45 @@ def test_local_accounts_mode_shows_the_block_too(client, bot):
     assert client.get(STATUS).status_code == 204
     connect_chat(user)
     assert client.get(STATUS).headers['HX-Redirect'] == '/settings/'
+
+
+HTMX = {'HTTP_HX_REQUEST': 'true'}
+
+
+@pytest.mark.parametrize('state', ['idle', 'waiting'])
+def test_the_connect_button_swaps_only_the_telegram_block(
+    client, portal_headers, alice, bot, state
+):
+    if state == 'waiting':
+        client.post(URL, {'action': 'connect'}, **portal_headers)
+    html = block(page(client, portal_headers))
+    form = re.search(
+        r'<form[^>]*>(?:(?!</form>).)*value="connect".*?</form>', html, re.S
+    )
+    opening = re.match(r'<form[^>]*>', form.group()).group()
+    assert 'hx-post="/settings/telegram/"' in opening
+    assert 'hx-target="#telegram-section"' in opening
+    assert 'hx-select="#telegram-section"' in opening
+    assert 'hx-swap="outerHTML"' in opening
+    assert 'hx-sync="this:drop"' in opening
+    assert 'id="telegram-section"' in html
+
+
+def test_connect_through_htmx_opens_the_link_by_itself(
+    client, portal_headers, alice, bot
+):
+    # The click on the button is the user's gesture; the answer clicks the link inside
+    # it, so the button does what the link does.
+    response = client.post(URL, {'action': 'connect'}, **portal_headers, **HTMX)
+    html = response.content.decode()
+    link = re.search(r'<a [^\n]*t\.me/[^\n]*>Open in Telegram</a>', html).group()
+    assert 'x-init="$nextTick(() => $el.click())"' in link
+    assert 'target="_blank"' in link
+    assert 'no-store' in response['Cache-Control']
+
+
+def test_connect_without_htmx_only_shows_the_link(client, portal_headers, alice, bot):
+    # A page load has no gesture to spend: the browser would block the popup.
+    html = client.post(URL, {'action': 'connect'}, **portal_headers).content.decode()
+    link = re.search(r'<a [^\n]*t\.me/[^\n]*>Open in Telegram</a>', html).group()
+    assert 'x-init' not in link
