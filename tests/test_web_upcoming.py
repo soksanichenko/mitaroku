@@ -99,7 +99,7 @@ def test_the_group_lines_give_the_dates(client, portal_headers, alice, today):
     assert 'mt-up-today' not in sections['tomorrow']
 
 
-def test_an_item_shows_the_episode_the_date_and_the_status(
+def test_an_item_shows_the_episode_and_the_date_without_a_status(
     client, portal_headers, alice, today
 ):
     title, episodes, _ = make_show('Journey', dated=(-9, -2, 5), extra=False)
@@ -113,7 +113,8 @@ def test_an_item_shows_the_episode_the_date_and_the_status(
     assert f'href="/titles/{title.pk}/"' in item
     assert 'S1E3 · The Return' in item
     assert 'Sat, Oct 24' in item
-    assert 'Watching' in item
+    assert 'mt-up-status' not in item
+    assert 'Watching' not in item
     assert 'mt-poster--thumb' in item
 
 
@@ -250,13 +251,13 @@ def test_upcoming_is_translated_to_russian(client, portal_headers, alice, today)
         'Даты пока нет',
         'Серия 1',
         'Премьера фильма',
-        'Смотрю',
         'Пн, 19 окт.',
         'Вт, 20 окт.',
         'Чт, 22 окт.',
     ):
         assert text in html, text
     assert 'Mon,' not in html and 'Today' not in html
+    assert 'mt-up-status' not in html and 'Смотрю' not in html
 
 
 def test_the_empty_state_is_translated(client, portal_headers, alice, today):
