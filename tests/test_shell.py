@@ -64,3 +64,32 @@ def test_pages_declare_an_icon_so_browsers_do_not_ask_for_favicon_ico(
 ):
     html = client.get('/library/', **portal_headers).content.decode()
     assert '<link rel="icon" href="data:image/svg+xml' in html
+
+
+def _avatar_button(html: str) -> str:
+    return html.split('class="mt-avatar"')[1].split('</span>')[0]
+
+
+def test_menu_button_shows_the_avatar_image_when_there_is_one(client, portal_headers):
+    html = client.get('/library/', **portal_headers).content.decode()
+    button = _avatar_button(html)
+    assert 'src="https://cdn.example.com/a.png"' in button
+    assert 'alt=""' in button
+    assert 'referrerpolicy="no-referrer"' in button
+
+
+def test_menu_button_falls_back_to_initials_without_an_avatar(client, portal_headers):
+    portal_headers['HTTP_X_DISCORD_AVATAR_URL'] = ''
+    portal_headers['HTTP_X_DISCORD_DISPLAY_NAME'] = 'Kira%20Stone'
+    html = client.get('/library/', **portal_headers).content.decode()
+    button = _avatar_button(html)
+    assert '<img' not in button
+    assert 'KS' in button
+
+
+def test_menu_shows_the_display_name_not_the_discord_id(client, portal_headers):
+    portal_headers['HTTP_X_DISCORD_DISPLAY_NAME'] = 'Kira'
+    html = client.get('/library/', **portal_headers).content.decode()
+    identity = html.split('class="mt-menu-identity"')[1].split('</div>')[0]
+    assert '<strong>Kira</strong>' in identity
+    assert '1001' not in identity
