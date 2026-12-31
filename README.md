@@ -192,10 +192,11 @@ Setting up the bot (operator):
 
 Connecting (user):
 
-- Settings > Telegram > "Connect Telegram" shows an "Open in Telegram" link,
-  `t.me/<bot>?start=<token>`. It works once and for 30 minutes. It is shown only in
-  the response to the button: leave the page and the link is gone, press "Get a new
-  link" for another one.
+- Settings > Telegram > "Connect Telegram" opens the bot in a new tab by itself, through
+  the link `t.me/<bot>?start=<token>`; the page stays on Settings and waits. The link is
+  also shown as "Open in Telegram", for a browser that blocks the popup or has no
+  script. It works once and for 30 minutes. It is shown only in the response to the
+  button: leave the page and the link is gone, press "Get a new link" for another one.
 - Press Start in the private chat with the bot. The worker polls the bot once a
   minute, so the chat is connected within about a minute, and the Settings page moves
   on by itself a few seconds after that. The channel is then on and only notifications

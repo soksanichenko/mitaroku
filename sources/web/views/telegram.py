@@ -24,6 +24,8 @@ class TelegramFeedback:
     toggle_error: str = ''
     # The one-time link; it exists only in the response to the connect POST.
     link: str = ''
+    # The POST came from HTMX: the link may click itself, inside the user's gesture.
+    autoopen: bool = False
 
 
 def _state(profile: Profile) -> str:
@@ -59,6 +61,7 @@ def telegram_context(
         'telegram_enabled': profile.telegram_enabled,
         'telegram_toggle_error': feedback.toggle_error,
         'telegram_link': feedback.link,
+        'telegram_autoopen': feedback.autoopen,
     }
 
 
@@ -75,7 +78,11 @@ def _connect(request: HttpRequest, profile: Profile) -> HttpResponse:
         return _saved(request)
     token = telegram_link.issue_link_token(request.user, timezone.now())
     response = _page_with(
-        request, telegram_feedback=TelegramFeedback(link=telegram_link.link_url(token))
+        request,
+        telegram_feedback=TelegramFeedback(
+            link=telegram_link.link_url(token),
+            autoopen=request.headers.get('HX-Request') == 'true',
+        ),
     )
     response['Cache-Control'] = 'no-store'
     return response
