@@ -198,9 +198,11 @@ Connecting (user):
   script. It works once and for 30 minutes. It is shown only in the response to the
   button: leave the page and the link is gone, press "Get a new link" for another one.
 - Press Start in the private chat with the bot. The worker polls the bot once a
-  minute, so the chat is connected within about a minute, and the Settings page moves
-  on by itself a few seconds after that. The channel is then on and only notifications
-  created from that moment are sent: nothing older, so there is no backlog.
+  minute, and while the Settings page waits it asks for an extra poll every few
+  seconds, so the chat is connected and the bot replies within seconds (a page that was
+  closed is served by the minute poll, within about a minute). The Settings page then
+  moves on by itself. The channel is then on and only notifications created from that
+  moment are sent: nothing older, so there is no backlog.
 - One chat belongs to one account; a chat that is connected to another account is
   refused. To move to another chat, press "Disconnect" and connect again.
 - The switch in the block pauses and resumes the channel; "Disconnect" forgets the chat.

@@ -414,3 +414,87 @@ def test_connect_without_htmx_only_shows_the_link(client, portal_headers, alice,
     html = client.post(URL, {'action': 'connect'}, **portal_headers).content.decode()
     link = re.search(r'<a [^\n]*t\.me/[^\n]*>Open in Telegram</a>', html).group()
     assert 'x-init' not in link
+
+
+@pytest.fixture
+def poll_queued(monkeypatch, redis_client) -> list[str]:
+    """Record the extra polls the status asks for and free the claim around a test."""
+    calls: list[str] = []
+    monkeypatch.setattr(
+        'notifications.tasks.poll_telegram_task', lambda: calls.append('poll')
+    )
+
+    def clear() -> None:
+        redis_client.delete('mitaroku:claims:telegram-poll-queued')
+
+    clear()
+    yield calls
+    clear()
+
+
+def test_a_waiting_status_queues_one_extra_poll_per_window(
+    client, portal_headers, alice, bot, poll_queued
+):
+    client.post(URL, {'action': 'connect'}, **portal_headers)
+    for _ in range(3):
+        assert client.get(STATUS, **portal_headers).status_code == 204
+    assert poll_queued == ['poll']
+
+
+def test_a_status_that_is_not_waiting_queues_no_poll(
+    client, portal_headers, alice, bot, poll_queued
+):
+    assert client.get(STATUS, **portal_headers).status_code == 204  # idle
+    Profile.objects.filter(user=alice).update(telegram_blocked=True)
+    assert client.get(STATUS, **portal_headers).status_code == 204  # blocked
+    connect_chat(alice)
+    assert client.get(STATUS, **portal_headers).status_code == 200  # connected
+    assert poll_queued == []
+
+
+def test_an_expired_link_queues_no_poll(
+    client, portal_headers, alice, bot, poll_queued
+):
+    client.post(URL, {'action': 'connect'}, **portal_headers)
+    Profile.objects.filter(user=alice).update(
+        telegram_link_expires=timezone.now() - timedelta(seconds=1)
+    )
+    assert client.get(STATUS, **portal_headers).status_code == 204
+    assert poll_queued == []
+
+
+def test_the_status_answers_when_redis_is_down(
+    client, portal_headers, alice, bot, poll_queued, monkeypatch
+):
+    from redis.exceptions import ConnectionError as RedisDown
+
+    client.post(URL, {'action': 'connect'}, **portal_headers)
+
+    def down():
+        raise RedisDown('down')
+
+    monkeypatch.setattr('catalog.tasks.connect_redis', down)
+    assert client.get(STATUS, **portal_headers).status_code == 204
+    assert poll_queued == []
+
+
+def test_start_is_answered_by_the_poll_the_status_queued(
+    client, portal_headers, alice, bot, redis_client, monkeypatch
+):
+    # No stand-in for the task: Huey runs it at once in the tests, as the worker
+    # would within seconds, so Start is handled without waiting for the minute poll.
+    from notifications import telegram_poll
+
+    monkeypatch.setattr(telegram_poll, 'KEY_PREFIX', 'test:telegram:')
+    redis_client.delete('mitaroku:claims:telegram-poll-queued')
+    try:
+        token = LINK.search(
+            client.post(URL, {'action': 'connect'}, **portal_headers).content.decode()
+        ).group(1)
+        bot.say(42, f'/start {token}')
+        assert client.get(STATUS, **portal_headers).status_code == 204
+        assert client.get(STATUS, **portal_headers).status_code == 200
+        assert profile_of(alice).telegram_chat_id == 42
+        assert any('Connected' in str(call) for call in bot.calls)
+    finally:
+        redis_client.delete('mitaroku:claims:telegram-poll-queued')

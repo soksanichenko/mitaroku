@@ -15,6 +15,7 @@ from django.utils.translation import gettext
 from django.views.decorators.http import require_GET, require_POST
 from notifications import telegram_link
 from notifications.channel import telegram_configured
+from notifications.tasks import enqueue_poll_once
 
 
 @dataclass(frozen=True)
@@ -156,6 +157,10 @@ def settings_telegram(request: HttpRequest) -> HttpResponse:
 def settings_telegram_status(request: HttpRequest) -> HttpResponse:
     """Tell the waiting block whether the chat has been connected.
 
+    While the profile waits for Start, each call also queues an extra bot poll (at
+    most one per few seconds), so the answer comes in seconds, not at the next
+    minute poll.
+
     Args:
         request: The GET request the block polls with.
 
@@ -167,9 +172,12 @@ def settings_telegram_status(request: HttpRequest) -> HttpResponse:
     """
     if not telegram_configured():
         raise Http404
-    connected = Profile.objects.filter(
-        user=request.user, telegram_chat_id__isnull=False
-    ).exists()
+    profile = Profile.objects.get(user=request.user)
+    connected = profile.telegram_chat_id is not None
+    if _state(profile) == 'waiting':
+        # The user is about to press Start: do not make the reply wait for the
+        # minute poll. Queued, never run here: the request does not call Telegram.
+        enqueue_poll_once()
     response = HttpResponse(status=200 if connected else 204)
     if connected:
         response['HX-Redirect'] = reverse('settings')
