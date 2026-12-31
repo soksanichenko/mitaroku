@@ -3,14 +3,15 @@ The "Continue watching" strip. It asks for itself again (`?fragment=continue`)
 whenever the page announces `library-changed`, so it stays in the page even when
 there is nothing to show. A card posts the episode it shows to `title_continue`
 with `ui=library` (the answer is then an empty 204: the title page's elements are
-absent here) and `hx-swap="none"`, and the page then refreshes the strip. A card whose next episode has
+absent here) and `hx-swap="none"`, and the page then refreshes the strip. From four cards on, the strip
+gets `mt-cw-list--rows`: on a desktop it becomes a two-row grid (see app.css). A card whose next episode has
 not aired has no button.
 Context: cards (list of ContinueCard).
 {% endcomment %}{% load i18n web_extras %}
 <section id="continue-watching" class="mt-cw{% if cards %} mt-cw--full{% endif %}"{% if cards %} aria-labelledby="cw-heading"{% endif %} hx-get="{% url 'library' %}?fragment=continue" hx-trigger="library-changed from:body" hx-swap="outerHTML">
   {% if cards %}
   <h2 id="cw-heading" class="mt-cw-title">{% trans 'Continue watching' %}<span class="mt-cw-count">{{ cards|length }}</span></h2>
-  <ul class="mt-cw-list">
+  <ul class="mt-cw-list{% if cards|length > 3 %} mt-cw-list--rows{% endif %}">
     {% for card in cards %}{% with title=card.row.entry.title next=card.row.next %}
     <li class="mt-cw-card">
       <a class="mt-cw-img" href="{% url 'title' title.pk %}" aria-hidden="true" tabindex="-1">{% include 'web/components/_poster.html' with title=title variant='thumb' %}</a>

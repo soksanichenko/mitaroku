@@ -928,3 +928,53 @@ def test_library_cards_and_pickers_say_they_come_from_the_library(
 def test_the_loading_overlay_does_not_block_clicks():
     css = APP_CSS.read_text()
     assert re.search(r'\.mt-lib-loading\s*{[^}]*pointer-events:\s*none', css)
+
+
+def desktop_rule(selector: str) -> str:
+    """Return the body of the rule for ``selector`` inside a ``min-width: 720px`` block."""
+    css = APP_CSS.read_text()
+    for opening in re.finditer(r'@media \(min-width: 720px\) {', css):
+        depth, end = 1, opening.end()
+        while depth:
+            depth += {'{': 1, '}': -1}.get(css[end], 0)
+            end += 1
+        found = re.search(
+            rf'(?m)^\s*{re.escape(selector)}\s*{{([^}}]*)}}',
+            css[opening.end() : end],
+        )
+        if found:
+            return found.group(1)
+    raise AssertionError(f'no desktop rule for {selector}')
+
+
+def test_franchise_chips_wrap_on_desktop_and_scroll_on_a_phone():
+    # A strip that scrolls sideways is for a thumb: with a mouse the chips past the
+    # edge are cut off and, with no scrollbar, out of reach.
+    assert 'flex-wrap: wrap' in desktop_rule('.mt-chips')
+    phone = re.search(r'(?m)^\.mt-chips\s*{([^}]*)}', APP_CSS.read_text()).group(1)
+    assert 'overflow-x: auto' in phone
+    assert 'flex-wrap' not in phone
+
+
+def test_continue_strip_is_a_two_row_grid_on_desktop():
+    rows = desktop_rule('.mt-cw-list--rows')
+    assert 'display: grid' in rows
+    assert 'grid-template-rows: repeat(2' in rows
+    assert 'grid-auto-flow: column' in rows
+    # Three whole cards fit the row, so none is cut off at the edge.
+    assert 'grid-auto-columns: calc((100% - 24px) / 3)' in rows
+    assert 'width: auto' in desktop_rule('.mt-cw-list--rows .mt-cw-card')
+
+
+@pytest.mark.parametrize(('count', 'two_rows'), [(1, False), (3, False), (4, True)])
+def test_the_continue_strip_gets_two_rows_only_when_it_has_more_than_three_cards(
+    client, portal_headers, alice, count, two_rows
+):
+    for number in range(count):
+        show = make_show(f'Show {number}')[0]
+        track(alice, show, 'watching')
+        watch(alice, first_episode(show))
+    strip = re.search(
+        r'<ul class="mt-cw-list[^"]*"', library(client, portal_headers)
+    ).group()
+    assert ('mt-cw-list--rows' in strip) is two_rows

@@ -1334,6 +1334,15 @@ a:focus-visible .mt-poster-img,
   scrollbar-width: none;
 }
 
+/* A strip that scrolls sideways is for a thumb: with a mouse the chips past the edge
+   are cut off and, with no scrollbar, out of reach. So they wrap on a wide screen. */
+@media (min-width: 720px) {
+  .mt-chips {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+}
+
 .mt-chip {
   flex: none;
   display: flex;
@@ -1822,6 +1831,21 @@ a:focus-visible .mt-poster-img,
   padding: 8px 4px 8px 8px;
   border: 1px solid var(--color-divider);
   background: var(--color-bg);
+}
+
+/* On a wide screen four or more cards form two rows that scroll sideways, three
+   whole cards to a page, so none is cut off at the edge. */
+@media (min-width: 720px) {
+  .mt-cw-list--rows {
+    display: grid;
+    grid-template-rows: repeat(2, auto);
+    grid-auto-flow: column;
+    grid-auto-columns: calc((100% - 24px) / 3);
+  }
+
+  .mt-cw-list--rows .mt-cw-card {
+    width: auto;
+  }
 }
 
 .mt-cw-body {
