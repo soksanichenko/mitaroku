@@ -1,6 +1,8 @@
 """Helpers for the SSO portal headers."""
 
 import ipaddress
+import unicodedata
+from urllib.parse import unquote
 
 from accounts.models import User
 from django.contrib.auth.models import Group
@@ -8,6 +10,10 @@ from django.contrib.auth.models import Group
 ADMIN_GROUP = 'app-admins'
 EMAIL_MAX = 254
 AVATAR_MAX = 200
+NAME_MAX = 150  # the width of ``User.first_name``
+# Controls and line/paragraph separators would break a one-line label. Format
+# characters (category Cf) stay: emoji sequences are joined with U+200D.
+_STRIPPED_CATEGORIES = frozenset({'Cc', 'Zl', 'Zp'})
 
 
 def is_trusted_peer(
@@ -45,7 +51,37 @@ def is_valid_discord_id(value: str) -> bool:
     return value.isascii() and value.isdigit() and len(value) <= 32
 
 
-def sync_user(user: User, *, email: str, avatar_url: str, access_level: str) -> None:
+def decode_display_name(raw: str) -> str:
+    """Turn the ``X-Discord-Display-Name`` header into a name safe to store.
+
+    The portal sends the name as percent-encoded UTF-8 because header values are
+    latin-1 and a Discord name can hold any Unicode.
+
+    Args:
+        raw: Value of ``X-Discord-Display-Name``, possibly empty.
+
+    Returns:
+        The decoded name without control characters, trimmed and cut to
+        ``NAME_MAX`` characters; empty when the value is empty or not valid UTF-8.
+    """
+    try:
+        name = unquote(raw, errors='strict')
+    except UnicodeDecodeError:
+        return ''
+    cleaned = ''.join(
+        char for char in name if unicodedata.category(char) not in _STRIPPED_CATEGORIES
+    )
+    return cleaned.strip()[:NAME_MAX].strip()
+
+
+def sync_user(
+    user: User,
+    *,
+    email: str,
+    avatar_url: str,
+    access_level: str,
+    display_name: str = '',
+) -> None:
     """Copy portal-provided attributes onto the user.
 
     The role follows the portal on every request: ``admin`` makes the user
@@ -57,6 +93,9 @@ def sync_user(user: User, *, email: str, avatar_url: str, access_level: str) -> 
         email: Value of ``X-Discord-Email``, possibly empty.
         avatar_url: Value of ``X-Discord-Avatar-Url``, possibly empty.
         access_level: Value of ``X-Discord-Access-Level``.
+        display_name: Value of ``X-Discord-Display-Name`` (percent-encoded),
+            possibly empty. A name that is empty or does not decode leaves the
+            stored one alone.
     """
     is_admin = access_level == 'admin'
     changed: list[str] = []
@@ -67,6 +106,10 @@ def sync_user(user: User, *, email: str, avatar_url: str, access_level: str) -> 
     if avatar_url and len(avatar_url) <= AVATAR_MAX and user.avatar_url != avatar_url:
         user.avatar_url = avatar_url
         changed.append('avatar_url')
+    name = decode_display_name(display_name)
+    if name and user.first_name != name:
+        user.first_name = name
+        changed.append('first_name')
     if user.is_staff != is_admin:
         user.is_staff = is_admin
         changed.append('is_staff')

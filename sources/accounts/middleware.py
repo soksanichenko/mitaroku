@@ -54,6 +54,7 @@ class PortalAuthMiddleware:
                     email=request.META.get('HTTP_X_DISCORD_EMAIL', ''),
                     avatar_url=request.META.get('HTTP_X_DISCORD_AVATAR_URL', ''),
                     access_level=request.META.get('HTTP_X_DISCORD_ACCESS_LEVEL', ''),
+                    display_name=request.META.get('HTTP_X_DISCORD_DISPLAY_NAME', ''),
                 )
         return self.get_response(request)
 

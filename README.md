@@ -72,8 +72,10 @@ environment variables prefixed `MITAROKU_`, with `__` between nested keys, for e
 ## Authentication
 
 - `auth.mode: portal` (production): nginx authenticates through the SSO portal and
-  passes `X-Discord-User-Id`, `X-Discord-Email`, `X-Discord-Avatar-Url` and
-  `X-Discord-Access-Level`. They are trusted only from addresses in
+  passes `X-Discord-User-Id`, `X-Discord-Email`, `X-Discord-Avatar-Url`,
+  `X-Discord-Display-Name` (percent-encoded UTF-8) and `X-Discord-Access-Level`. The
+  name is stored as the user's first name and shown in the account menu together with
+  the avatar. They are trusted only from addresses in
   `auth.trusted_proxies`, which defaults to loopback only (`127.0.0.1/32`, `::1/128`).
   List the exact address of nginx; a Docker-based nginx needs its container address or
   the bridge gateway listed.
