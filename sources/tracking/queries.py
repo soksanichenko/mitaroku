@@ -379,7 +379,7 @@ def continue_watching(
 
 
 def upcoming(user, today: date | None = None) -> list[UpcomingItem]:
-    """Return the next release of every Watching or Planned title.
+    """Return the next release of every Watching title.
 
     A series gives its earliest unwatched main episode dated today or later, or,
     when it has none, an unwatched undated main episode if the title is airing or
@@ -399,7 +399,7 @@ def upcoming(user, today: date | None = None) -> list[UpcomingItem]:
     ).order_by('air_date', 'season__number', 'number')
     entries = list(
         LibraryEntry.objects.for_user(user)
-        .filter(status__in=[LibraryEntry.Status.WATCHING, LibraryEntry.Status.PLANNED])
+        .filter(status=LibraryEntry.Status.WATCHING)
         .select_related('title')
         .annotate(
             dated_id=Subquery(
