@@ -2457,10 +2457,6 @@ a:focus-visible .mt-poster-img,
 }
 
 .mt-up-item {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 12px;
-  align-items: center;
   border-bottom: 1px solid var(--color-divider);
 }
 
@@ -2520,18 +2516,6 @@ a:focus-visible .mt-poster-img,
   letter-spacing: 0.06em;
   line-height: 1.3;
   text-transform: uppercase;
-}
-
-.mt-up-status {
-  justify-self: end;
-  padding: 3px 7px;
-  background: color-mix(in srgb, var(--color-text) 9%, transparent);
-  color: var(--color-text);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  white-space: nowrap;
 }
 
 /* Settings. */

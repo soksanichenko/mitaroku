@@ -1,3 +1,4 @@
+from dataclasses import fields
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -211,7 +212,6 @@ def test_upcoming_orders_dated_first_and_skips_ended_undated(alice):
     assert items[1].episode is None
     assert items[2].episode is None
     assert items[3].episode.number == 2
-    assert {i.status for i in items} == {'watching'}
 
 
 def test_upcoming_leaves_out_plan_to_watch_titles(alice):
@@ -231,7 +231,7 @@ def test_upcoming_keeps_watching_titles_next_to_planned_ones(alice):
     add(alice, watching)
     add(alice, planned, LibraryEntry.Status.PLANNED)
     (item,) = queries.upcoming(alice, today=TODAY)
-    assert (item.title, item.episode, item.status) == (watching, eps[1], 'watching')
+    assert (item.title, item.episode) == (watching, eps[1])
 
 
 def test_upcoming_follows_the_status_of_the_title(alice):
@@ -244,6 +244,11 @@ def test_upcoming_follows_the_status_of_the_title(alice):
     entry.status = LibraryEntry.Status.PLANNED
     entry.save()
     assert queries.upcoming(alice, today=TODAY) == []
+
+
+def test_an_upcoming_item_carries_no_status():
+    # Every item is Watching, so the status says nothing.
+    assert 'status' not in {f.name for f in fields(queries.UpcomingItem)}
 
 
 def test_upcoming_includes_an_episode_aired_today(alice):

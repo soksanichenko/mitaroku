@@ -1,6 +1,6 @@
 {% comment %}
 One group of the upcoming page: a heading with an optional date or note, then a row
-per release (poster, name, "S1E4 · name" or "Movie premiere", date, status).
+per release (poster, name, "S1E4 · name" or "Movie premiere", date).
 Context: group (web.views.upcoming.Group), today.
 {% endcomment %}{% load i18n web_extras %}
 <section class="mt-up-group" aria-labelledby="up-{{ group.key }}">
@@ -19,7 +19,6 @@ Context: group (web.views.upcoming.Group), today.
           </span>
         </span>
       </a>
-      <span class="mt-up-status">{{ item.status|status_label }}</span>
     </li>
     {% endfor %}
   </ul>
