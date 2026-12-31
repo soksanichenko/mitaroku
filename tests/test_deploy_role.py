@@ -546,3 +546,20 @@ def test_domain_is_required_before_anything_else():
     assert assert_args['that'] == 'mitaroku_domain | length > 0'
     assert 'mitaroku_domain' in assert_args['fail_msg']
     assert first['tags'] == ['mitaroku']
+
+
+def test_production_inventory_enables_telegram_with_a_valid_bot_name(
+    tmp_path, monkeypatch
+):
+    # The app refuses to start on a username Telegram would not have issued.
+    inventory = yaml.safe_load(
+        (ANSIBLE_DIR / 'inventories/zelgray.work/group_vars/all.yml').read_text()
+    )
+    username = inventory['mitaroku_telegram_bot_username']
+    assert username == 'MitarokuNotificationsBot'
+    rendered = _render_config(
+        mitaroku_telegram_bot_username=username,
+        mitaroku_telegram_bot_token='123456:AA-bb_CC',
+    )
+    settings = _load_settings(tmp_path, monkeypatch, rendered)
+    assert settings.telegram.bot_username == username
