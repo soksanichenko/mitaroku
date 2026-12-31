@@ -32,7 +32,7 @@ The domain (`{{ mitaroku_domain }}`) must already be in infra's `host_domains` a
 | `= /internal/zw-auth`, `= /internal/bridge`, `@zw_login` | | The portal's auth subrequest, ticket bridge and login redirect (as in the neighbouring services) |
 
 - `= /internal/zw-auth` also has `client_max_body_size 20m`: nginx applies the limit to the auth subrequest, which carries the original `Content-Length`, so without it the import upload fails with a 500 once the server-level limit is lower than the upload.
-- On gated locations `X-Discord-User-Id`, `-Email`, `-Avatar-Url` and `-Access-Level` come from the portal's reply (`auth_request_set`). On the open locations all four are set to an empty string, which makes nginx drop them, so a client cannot supply them.
+- On gated locations `X-Discord-User-Id`, `-Email`, `-Avatar-Url`, `-Display-Name` (percent-encoded UTF-8) and `-Access-Level` come from the portal's reply (`auth_request_set`). On the open locations all five are set to an empty string, which makes nginx drop them, so a client cannot supply them.
 - nginx reaches `web` through `resolver 127.0.0.11` and the alias `{{ mitaroku_web_edge_alias }}` on the edge network, never through the container name: that name also resolves on the shared network, and the connection would not come from `auth.trusted_proxies`.
 - `proxy_request_buffering` stays on, so a slow upload is absorbed by nginx and not by a gunicorn thread. nginx still cuts a request at 60 s (its default `proxy_read_timeout`), whatever gunicorn allows.
 - The `Reload nginx` handler runs `nginx -s reload` in `{{ nginx_docker_container_name }}`.

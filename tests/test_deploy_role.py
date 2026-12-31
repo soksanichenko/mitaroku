@@ -268,6 +268,7 @@ DISCORD_HEADERS = (
     'X-Discord-User-Id',
     'X-Discord-Email',
     'X-Discord-Avatar-Url',
+    'X-Discord-Display-Name',
     'X-Discord-Access-Level',
 )
 GATE = 'auth_request /internal/zw-auth;'
@@ -357,7 +358,7 @@ def test_nginx_template_clears_headers_outside_the_gate():
     _assert_open_blocks_clear_headers(blocks)
 
 
-def test_gated_locations_set_all_four_discord_headers():
+def test_gated_locations_set_all_discord_headers():
     gated = {k: b for k, b in _proxy_blocks(_location_conf()).items() if GATE in b}
     assert set(gated) == GATED_LOCATIONS
     for key, body in gated.items():

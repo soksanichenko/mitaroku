@@ -3,8 +3,8 @@
 # unsubscribe; the pages work only with a signed token), /static/ (assets) and the
 # portal bridge. The app reads the identity from X-Discord-* headers and answers 403 to a
 # request that carries them from outside auth.trusted_proxies, so every location that
-# proxies to the app sets the four headers from the gate or clears them: nginx drops a
-# header whose value is empty, and a client-supplied one never reaches the app.
+# proxies to the app sets the X-Discord-* headers from the gate or clears them: nginx
+# drops a header whose value is empty, and a client-supplied one never reaches the app.
 #
 # The app is reached through the edge-network alias only, never through the container
 # name: that name also resolves on the shared network, and a connection from there would
@@ -27,6 +27,7 @@ location / {
     auth_request_set $discord_user_id $upstream_http_x_discord_user_id;
     auth_request_set $discord_email $upstream_http_x_discord_email;
     auth_request_set $discord_avatar_url $upstream_http_x_discord_avatar_url;
+    auth_request_set $discord_display_name $upstream_http_x_discord_display_name;
     auth_request_set $discord_access_level $upstream_http_x_discord_access_level;
     error_page 401 = @zw_login;
     resolver 127.0.0.11 valid=10s ipv6=off;
@@ -40,6 +41,7 @@ location / {
     proxy_set_header X-Discord-User-Id $discord_user_id;
     proxy_set_header X-Discord-Email $discord_email;
     proxy_set_header X-Discord-Avatar-Url $discord_avatar_url;
+    proxy_set_header X-Discord-Display-Name $discord_display_name;
     proxy_set_header X-Discord-Access-Level $discord_access_level;
 }
 
@@ -50,6 +52,7 @@ location = /settings/import/start/ {
     auth_request_set $discord_user_id $upstream_http_x_discord_user_id;
     auth_request_set $discord_email $upstream_http_x_discord_email;
     auth_request_set $discord_avatar_url $upstream_http_x_discord_avatar_url;
+    auth_request_set $discord_display_name $upstream_http_x_discord_display_name;
     auth_request_set $discord_access_level $upstream_http_x_discord_access_level;
     error_page 401 = @zw_login;
     resolver 127.0.0.11 valid=10s ipv6=off;
@@ -63,6 +66,7 @@ location = /settings/import/start/ {
     proxy_set_header X-Discord-User-Id $discord_user_id;
     proxy_set_header X-Discord-Email $discord_email;
     proxy_set_header X-Discord-Avatar-Url $discord_avatar_url;
+    proxy_set_header X-Discord-Display-Name $discord_display_name;
     proxy_set_header X-Discord-Access-Level $discord_access_level;
 }
 
@@ -82,6 +86,7 @@ location /email/ {
     proxy_set_header X-Discord-User-Id "";
     proxy_set_header X-Discord-Email "";
     proxy_set_header X-Discord-Avatar-Url "";
+    proxy_set_header X-Discord-Display-Name "";
     proxy_set_header X-Discord-Access-Level "";
 }
 
@@ -98,6 +103,7 @@ location /static/ {
     proxy_set_header X-Discord-User-Id "";
     proxy_set_header X-Discord-Email "";
     proxy_set_header X-Discord-Avatar-Url "";
+    proxy_set_header X-Discord-Display-Name "";
     proxy_set_header X-Discord-Access-Level "";
 }
 
