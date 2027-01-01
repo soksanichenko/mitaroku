@@ -18,14 +18,17 @@ Context: month (web.views.upcoming.Month), weekdays, undated (list of UpcomingIt
   <div class="mt-cal-dow" aria-hidden="true">{% for name in weekdays %}<span>{{ name }}</span>{% endfor %}</div>
   <ol class="mt-cal-grid">
     {% for day in month.days %}
-    <li class="mt-cal-day{% if not day.in_month %} is-out{% endif %}{% if day.is_past %} is-past{% endif %}{% if day.is_today %} is-today{% endif %}{% if not day.items %} is-empty{% endif %}">
+    <li class="mt-cal-day{% if not day.in_month %} is-out{% endif %}{% if day.is_past %} is-past{% endif %}{% if day.is_today %} is-today{% endif %}{% if not day.items %} is-empty{% endif %}"{% if day.items|length > 3 %} x-data="{ open: false }" x-init="$el.classList.add('is-js')" :class="{ 'is-open': open }"{% endif %}>
       <time datetime="{{ day.date|date:'Y-m-d' }}"><span class="mt-cal-dnum" aria-hidden="true">{{ day.date.day }}</span><span class="mt-cal-dfull">{{ day.date|short_date:'weekday' }}</span></time>
       {% if day.items %}
       <ul class="mt-cal-list">
         {% for item in day.items %}<li class="mt-cal-ev{% if forloop.counter > 3 %} mt-cal-extra{% endif %}">{% include 'web/_upcoming_cal_event.html' %}</li>{% endfor %}
       </ul>
-      {% if day.items|length > 3 %}{% blocktrans trimmed asvar more_text with count=day.items|length|add:'-3' %}+{{ count }} more{% endblocktrans %}
-      <button type="button" class="mt-cal-more">{{ more_text }}</button>{% endif %}
+      {% if day.items|length > 3 %}{% with extra=day.items|length|add:'-3' %}
+      {% blocktrans trimmed asvar more_text with count=extra %}+{{ count }} more{% endblocktrans %}
+      {% blocktrans trimmed asvar more_label count counter=extra with date=day.date|short_date:'weekday' %}{{ counter }} more release on {{ date }}{% plural %}{{ counter }} more releases on {{ date }}{% endblocktrans %}
+      <button type="button" class="mt-cal-more" @click="open = !open" aria-expanded="false" :aria-expanded="open" aria-label="{{ more_label }}"><span x-show="!open">{{ more_text }}</span><span x-show="open" x-cloak>{% trans 'Show less' %}</span></button>
+      {% endwith %}{% endif %}
       {% endif %}
     </li>
     {% endfor %}

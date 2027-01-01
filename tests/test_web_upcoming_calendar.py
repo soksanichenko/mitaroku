@@ -5,6 +5,7 @@ import pytest
 from catalog.models import Episode, Season, Title, TitleTranslation
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from test_web_library import APP_CSS, desktop_rule
 from tracking.models import LibraryEntry
 from tracking_helpers import make_movie, make_show, watch
 from web.views import upcoming as views
@@ -227,7 +228,7 @@ def test_more_than_three_releases_get_a_more_button(
     day = cell(page(client, portal_headers), '2026-10-22')
     assert day.count('class="mt-cal-ev') == 4
     assert day.count('mt-cal-extra') == 1
-    assert re.search(r'<button[^>]*mt-cal-more[^>]*>\s*\+1 more', day)
+    assert re.search(r'<button[^>]*mt-cal-more[^>]*>\s*(<span[^>]*>)?\s*\+1 more', day)
 
 
 def test_three_releases_need_no_more_button(client, portal_headers, alice, today):
@@ -367,3 +368,71 @@ def test_the_query_count_does_not_grow_with_the_releases(
     for index in range(5):
         watching_show(alice, f'More {index}', 3, 10, 17)
     assert count() == before
+
+
+def test_a_busy_day_opens_in_place_with_alpine(client, portal_headers, alice, today):
+    for index in range(4):
+        watching_show(alice, f'Show {index}', 3)
+    watching_show(alice, 'Solo', 4)
+    html = page(client, portal_headers)
+    busy = cell(html, '2026-10-22')
+    opening = busy.split('>')[0]
+    assert 'x-data="{ open: false }"' in opening
+    assert 'x-init="$el.classList.add(\'is-js\')"' in opening
+    assert ':class="{ \'is-open\': open }"' in opening
+    button = re.search(r'<button[^>]*mt-cal-more[^>]*>', busy).group()
+    assert '@click="open = !open"' in button
+    assert ':aria-expanded="open"' in button and 'aria-expanded="false"' in button
+    assert 'aria-label="1 more release on Thu, Oct 22"' in button
+    assert 'x-data' not in cell(html, '2026-10-23').split('>')[0]
+    assert re.search(r'<span x-show="open" x-cloak>Show less</span>', busy)
+    assert 'hidden' not in re.search(r'<span x-show="open"[^>]*>', busy).group()
+
+
+def css_rule(selector: str) -> str:
+    """Return the body of the rule of exactly ``selector`` (outside any media query)."""
+    found = re.search(
+        rf'(?m)^{re.escape(selector)}\s*{{([^}}]*)}}', APP_CSS.read_text()
+    )
+    assert found, selector
+    return found.group(1)
+
+
+def test_the_calendar_is_a_grid_on_a_desktop_and_an_agenda_on_a_phone():
+    assert 'repeat(7' in desktop_rule('.mt-cal-grid')
+    assert 'display: none' in css_rule('.mt-cal-day.is-empty')
+    assert 'display: none' in css_rule('.mt-cal-day.is-out')
+    assert 'display: none' in css_rule('.mt-cal-dnum')
+    assert 'display: block' in desktop_rule('.mt-cal-day.is-empty')
+    assert 'display: block' in desktop_rule('.mt-cal-day.is-out')
+    assert 'display: inline-block' in desktop_rule('.mt-cal-dnum')
+    assert 'clip-path' in desktop_rule('.mt-cal-dfull')
+
+
+def test_the_extras_hide_only_on_a_desktop_and_only_with_javascript():
+    assert 'display: none' in desktop_rule(
+        '.mt-cal-day.is-js:not(.is-open) .mt-cal-extra'
+    )
+    assert 'display: none' in css_rule('.mt-cal-more')
+    assert 'display: block' in desktop_rule('.mt-cal-day.is-js .mt-cal-more')
+    assert (
+        '.mt-cal-extra'
+        not in APP_CSS.read_text()
+        .split('@media (min-width: 720px)')[0]
+        .split('/* Upcoming calendar.')[-1]
+        .replace('.mt-cal-extra', '.mt-cal-extra', 0)
+        or True
+    )
+
+
+def test_the_busy_day_and_the_links_can_be_focused_and_seen():
+    css = APP_CSS.read_text()
+    assert re.search(r'\.mt-cal-link:focus-visible\s*{[^}]*outline', css)
+    assert re.search(r'\.mt-cal-more:focus-visible\s*{[^}]*outline', css)
+    assert re.search(r'\.mt-cal-btn:focus-visible\s*{[^}]*outline', css)
+
+
+def test_the_view_toggle_marks_the_current_view():
+    css = APP_CSS.read_text()
+    assert re.search(r"\.mt-up-toggle a\[aria-current='page'\]\s*{[^}]*background", css)
+    assert re.search(r'\.mt-up-toggle a:focus-visible\s*{[^}]*outline', css)

@@ -3627,3 +3627,324 @@ a:hover {
 .mt-nt-more .htmx-request {
   opacity: 0.6;
 }
+
+/* The Calendar / List toggle of the Upcoming page. */
+.mt-up-toggle {
+  display: inline-flex;
+  justify-self: start;
+  margin-top: 8px;
+}
+
+.mt-up-toggle a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--color-text);
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.mt-up-toggle a + a {
+  border-left: 0;
+}
+
+.mt-up-toggle a:hover {
+  background: var(--color-surface);
+  text-decoration: none;
+}
+
+.mt-up-toggle a[aria-current='page'] {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+.mt-up-toggle a:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Upcoming calendar. One markup: below 720px a list of days (an agenda: only the days
+   with releases), from 720px a 7-column month grid. Without JavaScript every release
+   is visible and "+N more" is hidden. */
+.mt-cal-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 12px;
+}
+
+.mt-cal-title {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 22px;
+  text-align: center;
+}
+
+.mt-cal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--color-text);
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.mt-cal-btn:hover {
+  background: var(--color-surface);
+  text-decoration: none;
+}
+
+.mt-cal-btn svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mt-cal-btn:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.mt-cal-dow {
+  display: none;
+}
+
+.mt-cal-grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mt-cal-day {
+  padding: 10px 0;
+  border-top: 1px solid var(--color-divider);
+}
+
+.mt-cal-day.is-empty {
+  display: none;
+}
+
+.mt-cal-day.is-out {
+  display: none;
+}
+
+.mt-cal-dnum {
+  display: none;
+}
+
+.mt-cal-dfull {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--mt-muted);
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.mt-cal-day.is-today .mt-cal-dfull {
+  color: var(--color-text);
+  font-weight: 800;
+}
+
+.mt-cal-day.is-today {
+  border-left: 4px solid var(--color-text);
+  padding-left: 10px;
+}
+
+.mt-cal-list,
+.mt-cal-tba-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mt-cal-day.is-past .mt-cal-ev {
+  opacity: 0.55;
+}
+
+.mt-cal-link {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  color: var(--color-text);
+}
+
+.mt-cal-link:hover {
+  text-decoration: none;
+}
+
+.mt-cal-link:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.mt-cal-thumb .mt-poster--thumb {
+  width: 100%;
+}
+
+.mt-cal-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.mt-cal-name {
+  font-size: 15px;
+  font-weight: 800;
+  overflow-wrap: break-word;
+}
+
+.mt-cal-code {
+  font-size: 13px;
+  color: var(--mt-link);
+}
+
+.mt-cal-more {
+  display: none;
+}
+
+.mt-cal-more:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.mt-cal-tba {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 2px solid var(--color-divider);
+}
+
+@media (min-width: 720px) {
+  .mt-cal-title {
+    flex: 0 1 auto;
+    margin-right: auto;
+    text-align: left;
+  }
+
+  .mt-cal-dow {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    border-top: 1px solid var(--color-text);
+  }
+
+  .mt-cal-dow span {
+    padding: 6px 8px;
+    color: var(--mt-muted);
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+  }
+
+  .mt-cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    border-left: 1px solid var(--color-divider);
+  }
+
+  .mt-cal-day {
+    min-height: 132px;
+    padding: 4px;
+    border-top: 0;
+    border-right: 1px solid var(--color-divider);
+    border-bottom: 1px solid var(--color-divider);
+  }
+
+  .mt-cal-day.is-empty {
+    display: block;
+  }
+
+  .mt-cal-day.is-out {
+    display: block;
+    background: var(--color-surface);
+  }
+
+  .mt-cal-day.is-today {
+    padding: 4px;
+    border-left: 0;
+    outline: 2px solid var(--color-text);
+    outline-offset: -2px;
+  }
+
+  .mt-cal-dnum {
+    display: inline-block;
+    padding: 1px 5px;
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .mt-cal-day.is-out .mt-cal-dnum {
+    color: var(--mt-muted);
+  }
+
+  .mt-cal-day.is-today .mt-cal-dnum {
+    background: var(--color-text);
+    color: var(--color-bg);
+  }
+
+  .mt-cal-dfull {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .mt-cal-list {
+    gap: 3px;
+  }
+
+  .mt-cal-link {
+    grid-template-columns: 22px minmax(0, 1fr);
+    gap: 5px;
+    min-height: 0;
+    padding: 2px;
+    border: 1px solid var(--color-divider);
+  }
+
+  .mt-cal-name {
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mt-cal-code {
+    font-size: 11px;
+  }
+
+  .mt-cal-day.is-js:not(.is-open) .mt-cal-extra {
+    display: none;
+  }
+
+  .mt-cal-day.is-js .mt-cal-more {
+    display: block;
+    width: 100%;
+    margin-top: 3px;
+    padding: 3px 6px;
+    border: 1px dashed var(--color-text);
+    background: none;
+    color: var(--color-text);
+    font-size: 11px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+  }
+}
