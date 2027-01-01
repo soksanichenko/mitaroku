@@ -436,3 +436,35 @@ def test_the_view_toggle_marks_the_current_view():
     css = APP_CSS.read_text()
     assert re.search(r"\.mt-up-toggle a\[aria-current='page'\]\s*{[^}]*background", css)
     assert re.search(r'\.mt-up-toggle a:focus-visible\s*{[^}]*outline', css)
+
+
+def test_the_calendar_is_translated_to_russian(client, portal_headers, alice, today):
+    alice.profile.interface_language = 'ru'
+    alice.profile.save()
+    for index in range(4):
+        watching_show(alice, f'Show {index}', 3)
+    track(alice, make_movie('Film', release_offset=4))
+    html = page(client, portal_headers)
+    for text in (
+        '>Октябрь 2026<',
+        'Календарь',
+        'Список',
+        'aria-label="Предыдущий месяц: Сентябрь 2026"',
+        'aria-label="Следующий месяц: Ноябрь 2026"',
+        'aria-label="ещё 1 релиз, Чт, 22 окт."',
+        'ещё 1',
+        'Свернуть',
+        'Премьера фильма',
+        'Сегодня',
+    ):
+        assert text in html, text
+    for english in (
+        'Previous month',
+        'Next month',
+        '+1 more',
+        'more release',
+        'Show less',
+    ):
+        assert english not in html, english
+    live = client.get('/upcoming/?month=2026-11', **portal_headers, **HTMX)
+    assert re.search(r'id="up-live"[^>]*>Ноябрь 2026<', live.content.decode())
