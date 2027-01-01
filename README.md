@@ -113,7 +113,8 @@ AniList has them, dates. A sync never deletes episodes.
 ## Tracking and screens
 
 Signed-in users have a library, a watch history and four screens: Library (continue
-watching, filters, sort, grid and list), Upcoming (what the titles you are watching
+watching, type tabs, a multi-select status filter, sort, grid and list; the filters
+live in the query string, with `status` repeated for several), Upcoming (what the titles you are watching
 release next), Search and add, and the title pages (status, score, private note, episodes
 you can check off). Settings has the interface and metadata languages; the EN/RU
 switch in the header sets both at once, and Settings can split them again.

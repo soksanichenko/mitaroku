@@ -34,10 +34,9 @@ TABS = (
     (Title.Kind.ANIME, _('Anime')),
     (Title.Kind.MOVIE, _('Movies')),
 )
-STATUSES = (
-    (ALL, _('All statuses')),
-    *((value, label) for value, label in STATUS_LABELS.items()),
-)
+STATUSES = tuple(STATUS_LABELS.items())
+# The button names the chosen statuses up to this many, then only counts them.
+SUMMARY_NAMES = 2
 SORTS = (
     ('recent', _('Recently watched')),
     ('title', _('Title')),
@@ -108,9 +107,28 @@ def _in_tab(item: Item, tab: str) -> bool:
     return tab in (ALL, item.row.entry.title.kind)
 
 
-def _in_status(item: Item, status: str) -> bool:
-    """Tell whether the entry of ``item`` has the status the chip shows."""
-    return status in (ALL, item.row.entry.status)
+def _statuses(values: list[str]) -> list[str]:
+    """Return the valid statuses among ``values``, once each and in the given order.
+
+    ``all``, an empty value or an unknown one is dropped, so a list with nothing
+    valid left means every status.
+    """
+    known = {str(value) for value, _label in STATUSES}
+    return list(dict.fromkeys(v for v in values if v in known))
+
+
+def _in_status(item: Item, statuses: list[str]) -> bool:
+    """Tell whether the entry of ``item`` has one of the chosen statuses."""
+    return not statuses or item.row.entry.status in statuses
+
+
+def _status_summary(statuses: list[str]) -> str:
+    """Return the text of the status dropdown button for the chosen statuses."""
+    if not statuses:
+        return gettext('All statuses')
+    if len(statuses) <= SUMMARY_NAMES:
+        return ', '.join(str(STATUS_LABELS[status]) for status in statuses)
+    return gettext('%(count)s statuses') % {'count': len(statuses)}
 
 
 def _name(row: queries.LibraryRow, language: str) -> str:
@@ -174,22 +192,25 @@ def _sorted(items: list[Item], sort: str) -> list[Item]:
     return ordered
 
 
-def _choices(options, counts: Counter, selected: str) -> list[dict]:
-    """Return radio choices with their labels, counts and checked flag."""
+def _choices(options, counts: Counter, selected: Collection[str]) -> list[dict]:
+    """Return filter choices with their labels, counts and checked flag."""
     return [
         {
             'value': str(value),
             'label': label,
             'count': counts[str(value)],
-            'checked': str(value) == selected,
+            'checked': str(value) in selected,
         }
         for value, label in options
     ]
 
 
-def _library_url(**params: str | int) -> str:
-    """Return the library URL with ``params`` as the query string."""
-    return f'{reverse("library")}?{urlencode(params)}'
+def _library_url(**params: str | int | list[str]) -> str:
+    """Return the library URL with ``params`` as the query string.
+
+    A list value is repeated (``status=a&status=b``); an empty one is left out.
+    """
+    return f'{reverse("library")}?{urlencode(params, doseq=True)}'
 
 
 def _is_fragment_request(request: HttpRequest) -> bool:
@@ -254,7 +275,7 @@ def library(request: HttpRequest) -> HttpResponse:
     """
     params = request.GET
     tab = _choice(params.get('tab', ''), {str(v) for v, _l in TABS}, ALL)
-    status = _choice(params.get('status', ''), {str(v) for v, _l in STATUSES}, ALL)
+    statuses = _statuses(params.getlist('status'))
     query = params.get('q', '').strip()[:MAX_QUERY].strip()
     sort = _choice(params.get('sort', ''), {v for v, _l in SORTS}, DEFAULT_SORT)
     view = _choice(params.get('view', ''), VIEWS, DEFAULT_VIEW)
@@ -273,12 +294,11 @@ def library(request: HttpRequest) -> HttpResponse:
     rows = queries.library_rows(user, query=query, language=language)
     items = _items(rows, language, today)
     # Each chip row counts the titles that match every other filter.
-    in_status = [i for i in items if _in_status(i, status)]
+    in_status = [i for i in items if _in_status(i, statuses)]
     in_tab = [i for i in items if _in_tab(i, tab)]
     tab_counts = Counter(i.row.entry.title.kind for i in in_status)
     tab_counts[ALL] = len(in_status)
     status_counts = Counter(i.row.entry.status for i in in_tab)
-    status_counts[ALL] = len(in_tab)
     shown = _sorted([i for i in in_status if _in_tab(i, tab)], sort)
 
     # A refresh sends ``pages`` (how many pages the user has loaded) and gets all of
@@ -297,15 +317,17 @@ def library(request: HttpRequest) -> HttpResponse:
         'oob': fragment,
         'pages': loaded,
         'more_url': _library_url(
-            tab=tab, status=status, q=query, sort=sort, view=view, page=loaded + 1
+            tab=tab, status=statuses, q=query, sort=sort, view=view, page=loaded + 1
         )
         if len(shown) > end
         else '',
         'q': query,
         'sort': sort,
         'view': view,
-        'tabs': _choices(TABS, tab_counts, tab),
-        'statuses': _choices(STATUSES, status_counts, status),
+        'tabs': _choices(TABS, tab_counts, {tab}),
+        'statuses': _choices(STATUSES, status_counts, statuses),
+        'status_total': len(in_tab),
+        'status_summary': _status_summary(statuses),
         'sorts': SORTS,
     }
     if fragment:
