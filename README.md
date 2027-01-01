@@ -115,7 +115,8 @@ AniList has them, dates. A sync never deletes episodes.
 Signed-in users have a library, a watch history and four screens: Library (continue
 watching, filters, sort, grid and list), Upcoming (what the titles you are watching
 release next), Search and add, and the title pages (status, score, private note, episodes
-you can check off). Settings has the interface and metadata languages.
+you can check off). Settings has the interface and metadata languages; the EN/RU
+switch in the header sets both at once, and Settings can split them again.
 
 - Adding a title is a background job: the search page shows "Adding..." and polls it, so
   `run_huey` must be running. A franchise that is not in the catalog yet is loaded from
