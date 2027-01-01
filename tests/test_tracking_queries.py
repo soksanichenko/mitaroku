@@ -500,3 +500,109 @@ def test_title_page_state_with_a_long_undated_season_uses_constant_queries(
     with django_assert_num_queries(5):
         state = queries.title_page_state(alice, title, today=TODAY)
     assert state.groups[1].aired_total == 40
+
+
+def day(offset: int) -> date:
+    """Return the date ``offset`` days from ``TODAY``."""
+    return TODAY + timedelta(days=offset)
+
+
+def test_releases_between_returns_every_dated_episode_in_the_range(alice):
+    title, episodes, _ = make_show(dated=(-2, 5, 12), extra=False)
+    add(alice, title)
+    items = queries.releases_between(alice, TODAY, day(12))
+    assert [(i.episode, i.date, i.title) for i in items] == [
+        (episodes[1], day(5), title),
+        (episodes[2], day(12), title),
+    ]
+
+
+def test_releases_between_is_inclusive_on_both_ends(alice):
+    title, episodes, _ = make_show(dated=(-1, 0, 3, 4), extra=False)
+    add(alice, title)
+    items = queries.releases_between(alice, day(0), day(3))
+    assert [i.episode for i in items] == episodes[1:3]
+
+
+def test_releases_between_includes_past_and_watched_releases(alice):
+    title, episodes, _ = make_show(dated=(-20, -10), extra=False)
+    add(alice, title)
+    watch(alice, episodes[0])
+    items = queries.releases_between(alice, day(-30), day(0))
+    assert [i.episode for i in items] == episodes
+
+
+def test_releases_between_returns_a_movie_on_its_release_date(alice):
+    seen = make_movie('Seen', release_offset=2)
+    fresh = make_movie('Fresh', release_offset=3)
+    outside = make_movie('Outside', release_offset=40)
+    for movie in (seen, fresh, outside):
+        add(alice, movie)
+    WatchEvent.objects.create(user=alice, title=seen, watched_at=T0)
+    items = queries.releases_between(alice, day(0), day(10))
+    assert [(i.title, i.episode, i.date) for i in items] == [
+        (seen, None, day(2)),
+        (fresh, None, day(3)),
+    ]
+
+
+@pytest.mark.parametrize(
+    'status',
+    [
+        LibraryEntry.Status.PLANNED,
+        LibraryEntry.Status.DROPPED,
+        LibraryEntry.Status.COMPLETED,
+    ],
+)
+def test_releases_between_only_lists_watching_titles(alice, status):
+    title, _, _ = make_show(dated=(1, 2), extra=False)
+    movie = make_movie('Film', release_offset=3)
+    add(alice, title, status)
+    add(alice, movie, status)
+    assert queries.releases_between(alice, day(0), day(10)) == []
+
+
+def test_releases_between_skips_extras_and_undated_episodes(alice):
+    title, episodes, extra = make_show(dated=(1, None), extra=True)
+    add(alice, title)
+    assert extra.air_date is not None
+    items = queries.releases_between(alice, day(-200), day(10))
+    assert [i.episode for i in items] == [episodes[0]]
+
+
+def test_releases_between_is_scoped_to_the_user(alice, bob):
+    title, _, _ = make_show(dated=(1,), extra=False)
+    movie = make_movie('Film', release_offset=2)
+    add(bob, title)
+    add(bob, movie)
+    assert queries.releases_between(alice, day(0), day(10)) == []
+    assert len(queries.releases_between(bob, day(0), day(10))) == 2
+
+
+def test_releases_between_sorts_by_date_then_title(alice):
+    late, _, _ = make_show('Late', dated=(5,), extra=False)
+    zed, _, _ = make_show('Zed', dated=(2,), extra=False)
+    abe, _, _ = make_show('Abe', dated=(2,), extra=False)
+    for title in (late, zed, abe):
+        add(alice, title)
+    items = queries.releases_between(alice, day(0), day(10))
+    assert [i.title for i in items] == [abe, zed, late]
+
+
+def test_releases_between_query_count_is_constant(alice):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    def count() -> int:
+        with CaptureQueriesContext(connection) as queries_run:
+            queries.releases_between(alice, day(0), day(30))
+        return len(queries_run)
+
+    one, _, _ = make_show('One', dated=(1, 8), extra=False)
+    add(alice, one)
+    before = count()
+    for index in range(5):
+        title, _, _ = make_show(f'Many {index}', dated=(2, 9, 16), extra=False)
+        add(alice, title)
+        add(alice, make_movie(f'Film {index}', release_offset=3))
+    assert count() == before

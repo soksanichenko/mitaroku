@@ -434,6 +434,47 @@ def upcoming(user, today: date | None = None) -> list[UpcomingItem]:
     return items
 
 
+def releases_between(user, start: date, end: date) -> list[UpcomingItem]:
+    """Return every dated release of the Watching titles from ``start`` to ``end``.
+
+    Unlike ``upcoming`` this is a view of a period, not of what is left to watch:
+    every dated episode of the main seasons and the premiere date of every movie in
+    the range is returned, watched or not and past or to come.
+
+    Args:
+        user: The owner of the library.
+        start: The first day of the range.
+        end: The last day of the range (included).
+
+    Returns:
+        The items sorted by date, then by the original title, then by the episode.
+    """
+    watching = (
+        LibraryEntry.objects.for_user(user)
+        .filter(status=LibraryEntry.Status.WATCHING)
+        .values('title_id')
+    )
+    episodes = Episode.objects.filter(
+        season__is_extra=False,
+        season__title_id__in=watching,
+        air_date__range=(start, end),
+    ).select_related('season__title')
+    movies = Title.objects.filter(
+        kind=Title.Kind.MOVIE, pk__in=watching, release_date__range=(start, end)
+    )
+    items = [UpcomingItem(e.season.title, e, e.air_date) for e in episodes]
+    items.extend(UpcomingItem(m, None, m.release_date) for m in movies)
+    items.sort(
+        key=lambda i: (
+            i.date,
+            i.title.original_title,
+            i.title.pk,
+            i.episode.pk if i.episode else 0,
+        )
+    )
+    return items
+
+
 def title_page_state(
     user, title: Title, today: date | None = None, language: str = 'en'
 ) -> TitlePageState:
