@@ -1978,6 +1978,37 @@ a:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* The type filter reads as tabs: a rule under the strip, the chosen tab underlined. */
+.mt-fc-row--tabs {
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border-bottom: 2px solid var(--color-divider);
+}
+
+.mt-fc-row--tabs .mt-fc-face {
+  margin-bottom: -2px;
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  color: var(--mt-muted);
+}
+
+.mt-fc-row--tabs .mt-fc-face:hover {
+  border-bottom-color: var(--color-divider);
+  color: var(--color-text);
+}
+
+.mt-fc-row--tabs .mt-fc-input:focus-visible + .mt-fc-face {
+  outline-offset: -2px;
+}
+
+.mt-fc-row--tabs .mt-fc-input:checked + .mt-fc-face {
+  background: none;
+  border-bottom-color: var(--color-text);
+  color: var(--color-text);
+}
+
 .mt-lib-tools {
   display: flex;
   flex-wrap: wrap;

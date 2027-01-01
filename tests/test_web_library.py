@@ -978,3 +978,32 @@ def test_the_continue_strip_gets_two_rows_only_when_it_has_more_than_three_cards
         r'<ul class="mt-cw-list[^"]*"', library(client, portal_headers)
     ).group()
     assert ('mt-cw-list--rows' in strip) is two_rows
+
+
+def test_the_type_filter_is_a_tab_strip_and_the_status_filter_is_not(
+    client, portal_headers, alice, today
+):
+    track(alice, make_title('Show A'))
+    html = library(client, portal_headers, '?tab=tv')
+    rows = re.findall(
+        r'<div class="(mt-fc-row[^"]*)" role="radiogroup" aria-label="(\w+)"', html
+    )
+    assert rows == [('mt-fc-row mt-fc-row--tabs', 'Type'), ('mt-fc-row', 'Status')]
+    # The tabs are the same radios of the same form: the URL, the counts and the
+    # keyboard keep working.
+    assert re.search(r'name="tab" value="tv"[^>]*checked', html)
+    assert html.count('name="tab"') == 4
+
+
+def css_block(selector: str) -> str:
+    css = (Path(__file__).parents[1] / 'sources/web/static/web/app.css').read_text()
+    match = re.search(rf'(?m)^{re.escape(selector)}\s*{{([^}}]*)}}', css)
+    assert match, f'no rule for {selector}'
+    return match.group(1)
+
+
+def test_the_tab_strip_underlines_the_selected_tab_instead_of_filling_it():
+    assert 'border-bottom' in css_block('.mt-fc-row--tabs')
+    selected = css_block('.mt-fc-row--tabs .mt-fc-input:checked + .mt-fc-face')
+    assert 'background: none' in selected or 'background: transparent' in selected
+    assert 'border-bottom-color: var(--color-text)' in selected
