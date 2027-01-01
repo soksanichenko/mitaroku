@@ -1590,3 +1590,9 @@ msgstr[2] "ещё %(counter)s релизов, %(date)s"
 msgid "Show less"
 msgstr "Свернуть"
 
+msgid "No releases this month"
+msgstr "В этом месяце релизов нет"
+
+msgid "Couldn’t load the calendar"
+msgstr "Не удалось загрузить календарь"
+

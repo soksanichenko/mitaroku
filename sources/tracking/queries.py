@@ -469,7 +469,8 @@ def releases_between(user, start: date, end: date) -> list[UpcomingItem]:
             i.date,
             i.title.original_title,
             i.title.pk,
-            i.episode.pk if i.episode else 0,
+            i.episode.season.number if i.episode else 0,
+            i.episode.number if i.episode else 0,
         )
     )
     return items

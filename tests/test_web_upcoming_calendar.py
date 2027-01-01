@@ -415,14 +415,12 @@ def test_the_extras_hide_only_on_a_desktop_and_only_with_javascript():
     )
     assert 'display: none' in css_rule('.mt-cal-more')
     assert 'display: block' in desktop_rule('.mt-cal-day.is-js .mt-cal-more')
-    assert (
-        '.mt-cal-extra'
-        not in APP_CSS.read_text()
-        .split('@media (min-width: 720px)')[0]
+    phone_css = (
+        APP_CSS.read_text()
         .split('/* Upcoming calendar.')[-1]
-        .replace('.mt-cal-extra', '.mt-cal-extra', 0)
-        or True
+        .split('@media (min-width: 720px)')[0]
     )
+    assert '.mt-cal-extra' not in phone_css
 
 
 def test_the_busy_day_and_the_links_can_be_focused_and_seen():
@@ -468,3 +466,86 @@ def test_the_calendar_is_translated_to_russian(client, portal_headers, alice, to
         assert english not in html, english
     live = client.get('/upcoming/?month=2026-11', **portal_headers, **HTMX)
     assert re.search(r'id="up-live"[^>]*>Ноябрь 2026<', live.content.decode())
+
+
+def test_the_month_links_keep_the_keyboard_focus_across_the_swap(
+    client, portal_headers, alice, today
+):
+    html = page(client, portal_headers)
+    for name in ('prev', 'next', 'today'):
+        link = re.search(rf'<a [^>]*mt-cal-{name}[^>]*>', html).group()
+        assert f'id="up-{name}"' in link
+        assert f"@click=\"mtFocusAfter('up-{name}', 'up-month')\"" in link
+    heading = re.search(r'<h2 [^>]*id="up-month"[^>]*>', html).group()
+    assert 'tabindex="-1"' in heading
+    limit = page(client, portal_headers, '?month=2100-12')
+    assert 'id="up-next"' not in limit
+    assert "mtFocusAfter('up-next', 'up-month')" not in limit
+
+
+def test_an_empty_month_says_so_and_links_to_the_library(
+    client, portal_headers, alice, today
+):
+    html = page(client, portal_headers)
+    assert 'No releases this month' in html
+    assert 'href="/library/"' in html.split('No releases this month')[1][:400]
+    watching_show(alice, 'Weekly', 3)
+    assert 'No releases this month' not in page(client, portal_headers)
+    assert 'No releases this month' in page(client, portal_headers, '?month=2027-05')
+
+
+def test_a_failed_month_change_shows_the_error_block(
+    client, portal_headers, alice, today
+):
+    html = page(client, portal_headers)
+    root = re.search(r'<div class="mt-upcoming"[^>]*>', html).group()
+    assert 'x-data="{ failed: false }"' in root
+    assert '@htmx:response-error="failed = true"' in root
+    assert '@htmx:send-error="failed = true"' in root
+    assert '@htmx:timeout="failed = true"' in root
+    assert '@htmx:after-swap="failed = false"' in root
+    error = re.search(r'<div id="up-error"[^>]*>', html).group()
+    assert 'x-show="failed"' in error and 'x-cloak' in error
+    assert 'role="alert"' in html.split('id="up-error"')[1]
+    assert 'id="up-error"' not in page(client, portal_headers, '?view=list')
+
+
+def test_the_open_button_is_named_for_its_state(client, portal_headers, alice, today):
+    for index in range(4):
+        watching_show(alice, f'Show {index}', 3)
+    busy = cell(page(client, portal_headers), '2026-10-22')
+    button = re.search(r'<button[^>]*mt-cal-more[^>]*>', busy).group()
+    assert "open ? 'Show less' : '1 more release on Thu, Oct 22'" in button
+
+
+def test_episodes_of_one_show_on_one_day_keep_their_order(alice):
+    title = Title.objects.create(
+        kind=Title.Kind.TV, original_title='Drop', status='airing'
+    )
+    season = Season.objects.create(
+        title=title,
+        number=1,
+        kind=Season.Kind.TV,
+        episode_count=3,
+        episode_source=Season.EpisodeSource.TMDB,
+    )
+    for number in (3, 1, 2):
+        Episode.objects.create(
+            season=season,
+            number=number,
+            absolute_number=number,
+            air_date=date(2027, 1, 8),
+        )
+    LibraryEntry.objects.create(user=alice, title=title, status='watching')
+    month = cells(views.build_month(alice, date(2027, 1, 1), TODAY))
+    assert [i.episode.number for i in month[date(2027, 1, 8)].items] == [1, 2, 3]
+
+
+def test_today_is_marked_only_inside_its_month(alice):
+    today = date(2026, 11, 1)
+    october = cells(views.build_month(alice, date(2026, 10, 1), today))
+    assert october[date(2026, 11, 1)].in_month is False
+    assert october[date(2026, 11, 1)].is_today is False
+    assert sum(d.is_today for d in october.values()) == 0
+    november = cells(views.build_month(alice, date(2026, 11, 1), today))
+    assert november[date(2026, 11, 1)].is_today is True

@@ -3720,6 +3720,12 @@ a:hover {
   display: none;
 }
 
+.mt-cal-empty {
+  margin: 0 0 12px;
+  color: var(--mt-muted);
+  font-size: 14px;
+}
+
 .mt-cal-grid {
   margin: 0;
   padding: 0;
@@ -3858,7 +3864,7 @@ a:hover {
   }
 
   .mt-cal-day {
-    min-height: 132px;
+    min-height: 160px;
     padding: 4px;
     border-top: 0;
     border-right: 1px solid var(--color-divider);

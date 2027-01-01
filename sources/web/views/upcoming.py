@@ -109,6 +109,11 @@ class Month:
     previous: date | None
     next: date | None
 
+    @property
+    def has_releases(self) -> bool:
+        """Whether any day of the month holds a release."""
+        return any(day.items for day in self.days)
+
 
 def parse_month(value: str, today: date) -> date:
     """Return the first day of the month named by ``value`` (``YYYY-MM``).
@@ -203,14 +208,15 @@ def build_month(user, first: date, today: date) -> Month:
             key=lambda i: (
                 localized_title(i.title, language)[0].casefold(),
                 i.title.pk,
-                i.episode.pk if i.episode else 0,
+                i.episode.season.number if i.episode else 0,
+                i.episode.number if i.episode else 0,
             ),
         )
         days.append(
             CalDay(
                 date=day,
                 in_month=day.month == first.month,
-                is_today=day == today,
+                is_today=day == today and day.month == first.month,
                 is_past=day < today,
                 items=items,
             )
