@@ -248,3 +248,32 @@ def test_a_failing_enqueue_returns_false_and_frees_the_claim(monkeypatch):
     assert catalog_tasks.claim(f'sync-queued:{title.pk}', 300) is True
     assert catalog_tasks.enqueue_language_once(title, 'ru') is False
     assert catalog_tasks.claim(f'language-queued:{title.pk}:ru', 3600) is True
+
+
+def test_a_sync_settles_the_status_of_every_entry_of_the_title(
+    show, tmdb_clients, alice
+):
+    from datetime import UTC, datetime
+
+    from tracking import queries
+    from tracking.models import LibraryEntry, WatchEvent
+
+    entry = LibraryEntry.objects.create(user=alice, title=show, status='watching')
+    for episode in queries.main_episodes(show):
+        WatchEvent.objects.create(
+            user=alice,
+            title=show,
+            episode=episode,
+            watched_at=datetime(2026, 1, 1, tzinfo=UTC),
+        )
+    sync_title(show, tmdb_clients)
+    entry.refresh_from_db()
+    assert entry.status == 'completed'
+
+
+def test_a_failing_settle_pass_does_not_fail_the_sync(show, tmdb_clients, monkeypatch):
+    def broken(title, now=None):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr('catalog.sync.settle_title', broken)
+    sync_title(show, tmdb_clients)

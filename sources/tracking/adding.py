@@ -81,6 +81,8 @@ def request_add(
         raise ValueError(f'Invalid external id: {external_id!r}')
     if status not in LibraryEntry.Status.values:
         raise ValueError(f'Unknown status: {status!r}')
+    if status == LibraryEntry.Status.COMPLETED and PROVIDER_KIND[provider] != 'movie':
+        raise ValueError('Completed is automatic for a series')
     # "007" and "7" are the same provider id.
     return _request_add(user, provider, str(int(external_id)), status)
 

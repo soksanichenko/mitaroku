@@ -60,7 +60,7 @@ def test_the_panel_ids_the_script_aims_at_survive_every_answer(
 ):
     track(alice, synced_show)
     for action, data in (
-        ('status', {'status': 'completed'}),
+        ('status', {'status': 'planned'}),
         ('score', {'score': '6'}),
         ('note', {'note': 'hello'}),
     ):
@@ -110,7 +110,7 @@ def test_a_change_of_score_note_or_status_says_saved(
     for action, data in (
         ('score', {'score': '8'}),
         ('note', {'note': 'good'}),
-        ('status', {'status': 'completed'}),
+        ('status', {'status': 'planned'}),
     ):
         html = panel(post(client, portal_headers, synced_show, action, **data))
         saved = re.search(

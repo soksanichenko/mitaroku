@@ -201,7 +201,9 @@ def test_status_picker_offers_add_when_not_in_the_library(title):
     assert 'Add' in button.group()
     assert 'aria-expanded="false"' in button.group()
     options = re.findall(r'<button[^>]*role="menuitemradio"[^>]*>', html)
-    assert len(options) == 4
+    # Completed is automatic for a series, so it is not a choice.
+    assert len(options) == 3
+    assert 'completed' not in html
     assert 'aria-checked="true"' not in html
     assert 'role="menuitem"' not in html
     assert 'hx-post="/library/titles/1/status/"' in options[0]

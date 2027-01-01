@@ -873,7 +873,7 @@ def test_status_from_the_library_sends_no_title_page_parts(
     client, portal_headers, alice, synced_show
 ):
     path = f'/titles/{synced_show.pk}/status/'
-    html = post(client, portal_headers, path, status='completed').content.decode()
+    html = post(client, portal_headers, path, status='planned').content.decode()
     assert 'id="library-panel"' in html
     assert 'id="episodes"' in html
     response = post(client, portal_headers, path, status='dropped', ui='library')

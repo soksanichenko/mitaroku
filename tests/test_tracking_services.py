@@ -1,5 +1,8 @@
+from datetime import UTC, datetime
+
 import pytest
-from catalog.models import Season
+from catalog.models import Episode, Season
+from catalog.sync.settle import settle_title
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from tracking import queries, services
@@ -7,6 +10,8 @@ from tracking.models import LibraryEntry, WatchEvent
 from tracking_helpers import TODAY, make_movie, make_show, make_undated_show
 
 pytestmark = pytest.mark.django_db
+
+T_SYNC = datetime(2026, 10, 19, 12, 0, tzinfo=UTC)
 
 
 def test_marking_twice_with_the_same_state_adds_one_event(alice):
@@ -62,17 +67,6 @@ def test_watching_a_planned_or_dropped_title_resumes_it(alice, before):
     services.set_status(alice, title, before, today=TODAY)
     services.set_episode_watched(alice, eps[0], True, today=TODAY)
     assert LibraryEntry.objects.for_user(alice).get().status == 'watching'
-
-
-def test_completed_status_marks_every_aired_main_episode(alice):
-    title, eps, extra = make_show()
-    services.set_status(alice, title, 'completed', today=TODAY)
-    assert queries.watched_episode_ids(alice, title) == {
-        eps[0].pk,
-        eps[1].pk,
-        eps[2].pk,
-    }
-    assert LibraryEntry.objects.for_user(alice).get().status == 'completed'
 
 
 def test_removing_from_the_library_keeps_the_events(alice):
@@ -193,7 +187,7 @@ def test_an_airing_show_with_every_aired_episode_watched_stays_watching(alice):
 
 def test_a_completed_entry_stays_completed_after_a_rewatch(alice):
     title, eps, _ = make_show(status='ended', dated=(-30, -23, -16))
-    services.set_status(alice, title, 'completed', today=TODAY)
+    services.mark_up_to(alice, eps[2], today=TODAY)
     services.set_episode_watched(alice, eps[0], True, again=True, today=TODAY)
     services.mark_next(alice, title, today=TODAY)
     assert LibraryEntry.objects.for_user(alice).get().status == 'completed'
@@ -385,12 +379,13 @@ def test_undated_main_episodes_of_an_airing_title_stay_locked(alice):
     assert not WatchEvent.objects.exists()
 
 
-def test_completing_a_finished_title_marks_its_undated_main_episodes(alice):
+def test_watching_a_finished_title_marks_its_undated_main_episodes(alice):
     title, mains, _ = make_undated_show(main_undated=True)
-    services.set_status(alice, title, 'completed', today=TODAY)
+    services.set_title_watched(alice, title, True, today=TODAY)
     assert queries.progress(alice, title).watched == 3
+    assert LibraryEntry.objects.for_user(alice).get(title=title).status == 'completed'
     airing, airing_mains, _ = make_undated_show(status='airing', main_undated=True)
-    services.set_status(alice, airing, 'completed', today=TODAY)
+    services.set_title_watched(alice, airing, True, today=TODAY)
     assert queries.progress(alice, airing).watched == 0
 
 
@@ -457,3 +452,155 @@ def test_an_entry_that_keeps_vanishing_is_raised_after_one_retry(alice, monkeypa
     with pytest.raises(LibraryEntry.DoesNotExist):
         services.set_status(alice, title, 'planned', today=TODAY)
     assert len(removed) == 2
+
+
+def status_of(user) -> str:
+    """Return the status of the only library entry of ``user``."""
+    return LibraryEntry.objects.for_user(user).get().status
+
+
+@pytest.mark.parametrize('provider_status', ['airing', 'upcoming', 'unknown', 'ended'])
+def test_the_last_main_episode_completes_a_series_whatever_the_provider_says(
+    alice, provider_status
+):
+    title, eps, _ = make_show(status=provider_status, dated=(-30, -23, -16))
+    services.mark_up_to(alice, eps[1], today=TODAY)
+    assert status_of(alice) == 'watching'
+    services.set_episode_watched(alice, eps[2], True, today=TODAY)
+    assert status_of(alice) == 'completed'
+
+
+def test_an_unwatched_undated_or_future_episode_keeps_a_series_watching(alice):
+    for offset in (None, 7):
+        title, eps, _ = make_show(f'Show {offset}', dated=(-30, offset))
+        services.set_episode_watched(alice, eps[0], True, today=TODAY)
+        entry = LibraryEntry.objects.for_user(alice).get(title=title)
+        assert entry.status == 'watching'
+
+
+def test_a_series_without_main_episodes_is_never_completed(alice):
+    title, _, extra = make_show(dated=())
+    services.set_episode_watched(alice, extra, True, today=TODAY)
+    assert status_of(alice) == 'watching'
+
+
+def test_completed_cannot_be_set_on_a_series(alice):
+    title, eps, _ = make_show()
+    with pytest.raises(ValueError, match='automatic'):
+        services.set_status(alice, title, 'completed', today=TODAY)
+    assert not LibraryEntry.objects.for_user(alice).exists()
+    assert not WatchEvent.objects.for_user(alice).exists()
+
+
+def test_completed_can_still_be_set_on_a_movie(alice):
+    movie = make_movie(release_offset=-3)
+    services.set_status(alice, movie, 'completed', today=TODAY)
+    assert status_of(alice) == 'completed'
+
+
+def test_watching_on_a_fully_watched_series_settles_at_once(alice):
+    title, eps, _ = make_show(dated=(-30, -23))
+    services.mark_up_to(alice, eps[1], today=TODAY)
+    services.set_status(alice, title, None)
+    services.set_status(alice, title, 'watching', today=TODAY)
+    assert status_of(alice) == 'completed'
+
+
+@pytest.mark.parametrize('how', ['episode', 'season', 'title'])
+def test_unwatching_reopens_a_completed_series(alice, how):
+    title, eps, _ = make_show(status='ended', dated=(-30, -23))
+    services.mark_up_to(alice, eps[1], today=TODAY)
+    assert status_of(alice) == 'completed'
+    if how == 'episode':
+        services.set_episode_watched(alice, eps[1], False)
+    elif how == 'season':
+        services.set_season_watched(alice, eps[0].season, False)
+    else:
+        services.set_title_watched(alice, title, False)
+    assert status_of(alice) == 'watching'
+
+
+def test_unwatching_a_dropped_or_planned_series_keeps_its_status(alice):
+    title, eps, _ = make_show(dated=(-30, -23))
+    services.set_status(alice, title, 'dropped', today=TODAY)
+    services.set_episode_watched(alice, eps[0], False)
+    assert status_of(alice) == 'dropped'
+
+
+def test_a_rewatch_keeps_a_series_completed(alice):
+    title, eps, _ = make_show(dated=(-30,))
+    services.set_episode_watched(alice, eps[0], True, today=TODAY)
+    services.set_episode_watched(alice, eps[0], True, again=True, today=TODAY)
+    assert status_of(alice) == 'completed'
+
+
+def watch_all_main(user, title) -> None:
+    """Record a viewing of every main episode, aired or not, as a finished import."""
+    for episode in queries.main_episodes(title):
+        WatchEvent.objects.create(
+            user=user, title=title, episode=episode, watched_at=T_SYNC
+        )
+
+
+def test_settling_a_title_completes_and_reopens_every_users_entry(alice, bob):
+    title, eps, _ = make_show(dated=(-30, -23))
+    LibraryEntry.objects.create(user=alice, title=title, status='watching')
+    LibraryEntry.objects.create(user=bob, title=title, status='completed')
+    watch_all_main(alice, title)
+    WatchEvent.objects.create(user=bob, title=title, episode=eps[0], watched_at=T_SYNC)
+    assert settle_title(title, now=T_SYNC) == 2
+    assert status_of(alice) == 'completed'
+    assert status_of(bob) == 'watching'
+    assert settle_title(title, now=T_SYNC) == 0
+
+
+def test_a_new_episode_reopens_a_completed_series_and_an_undated_one_counts(alice):
+    title, eps, _ = make_show(status='airing', dated=(-30, -23))
+    services.mark_up_to(alice, eps[1], today=TODAY)
+    assert status_of(alice) == 'completed'
+    Episode.objects.create(season=eps[0].season, number=3, absolute_number=3)
+    assert settle_title(title, now=T_SYNC) == 1
+    assert status_of(alice) == 'watching'
+
+
+def test_settling_leaves_planned_dropped_and_movies_alone(alice, bob):
+    title, eps, _ = make_show(dated=(-30,))
+    LibraryEntry.objects.create(user=alice, title=title, status='planned')
+    LibraryEntry.objects.create(user=bob, title=title, status='dropped')
+    watch_all_main(alice, title)
+    watch_all_main(bob, title)
+    assert settle_title(title, now=T_SYNC) == 0
+    assert status_of(alice) == 'planned'
+    assert status_of(bob) == 'dropped'
+    movie = make_movie(release_offset=-3)
+    LibraryEntry.objects.create(user=alice, title=movie, status='watching')
+    assert settle_title(movie, now=T_SYNC) == 0
+
+
+def test_settling_counts_only_main_episodes_of_this_title(alice):
+    title, eps, extra = make_show(dated=(-30, -23))
+    other, other_eps, _ = make_show('Other', dated=(-30,))
+    LibraryEntry.objects.create(user=alice, title=title, status='watching')
+    WatchEvent.objects.create(
+        user=alice, title=title, episode=eps[0], watched_at=T_SYNC
+    )
+    WatchEvent.objects.create(user=alice, title=title, episode=extra, watched_at=T_SYNC)
+    WatchEvent.objects.create(
+        user=alice, title=other, episode=other_eps[0], watched_at=T_SYNC
+    )
+    assert settle_title(title, now=T_SYNC) == 0
+    assert status_of(alice) == 'watching'
+
+
+def test_settling_costs_the_same_queries_for_one_user_or_many(alice, bob):
+    def cost(title, users) -> int:
+        for user in users:
+            LibraryEntry.objects.create(user=user, title=title, status='watching')
+            watch_all_main(user, title)
+        with CaptureQueriesContext(connection) as run:
+            assert settle_title(title, now=T_SYNC) == len(users)
+        return len(run)
+
+    one, _, _ = make_show('One', dated=(-30,))
+    many, _, _ = make_show('Many', dated=(-30,))
+    assert cost(one, [alice]) == cost(many, [alice, bob])

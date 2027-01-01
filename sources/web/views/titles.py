@@ -640,6 +640,8 @@ def title_status(request: HttpRequest, pk: int) -> HttpResponse:
     status = request.POST.get('status', '')
     if status != REMOVE and status not in LibraryEntry.Status.values:
         return HttpResponseBadRequest('Unknown status')
+    if status == LibraryEntry.Status.COMPLETED and title.kind != Title.Kind.MOVIE:
+        return HttpResponseBadRequest('Completed is automatic for a series')
     entry = services.set_status(
         request.user, title, None if status == REMOVE else status
     )
