@@ -15,7 +15,14 @@ from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from tracking.models import LibraryEntry, WatchEvent
-from tracking_helpers import TODAY, first_episode, future_episode, make_movie, watch
+from tracking_helpers import (
+    TODAY,
+    first_episode,
+    future_episode,
+    make_movie,
+    make_show,
+    watch,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -526,16 +533,6 @@ def test_the_panel_without_an_entry_has_no_score_or_note(
     assert '<select' not in panel and '<textarea' not in panel
 
 
-def test_status_completed_marks_the_aired_episodes_in_the_same_response(
-    client, portal_headers, alice, synced_show
-):
-    response = post(client, portal_headers, synced_show, 'status', status='completed')
-    html = response.content.decode()
-    assert 'id="library-panel"' in html
-    assert re.search(r'<section[^>]*id="episodes"[^>]*hx-swap-oob="true"', html)
-    assert html.count('mt-check--watched') >= 3
-
-
 def test_status_remove_deletes_the_entry_and_keeps_events(
     client, portal_headers, alice, synced_show
 ):
@@ -865,3 +862,52 @@ def test_only_the_syncing_state_has_the_error_handler(
 ):
     html = open_title(client, portal_headers, synced_show)
     assert 'hx-on::response-error' not in html and 'mt-poll-error' not in html
+
+
+MENU_VALUES = re.compile(r'hx-vals=\'\{"status": "([a-z]+)"\}\'')
+
+
+def menu_values(html: str) -> list[str]:
+    """Return the statuses the status menu of a page offers, in order."""
+    return MENU_VALUES.findall(html)
+
+
+def test_the_status_menu_of_a_series_has_no_completed(
+    client, portal_headers, alice, synced_show
+):
+    values = menu_values(open_title(client, portal_headers, synced_show))
+    assert {'watching', 'planned', 'dropped', 'remove'} & set(values)
+    assert 'completed' not in values
+
+
+def test_the_status_menu_of_a_movie_keeps_completed(
+    client, portal_headers, alice, today
+):
+    movie = make_movie()
+    Title.objects.filter(pk=movie.pk).update(
+        synced_at=timezone.now(), next_sync_at=timezone.now() + timedelta(hours=1)
+    )
+    assert 'completed' in menu_values(open_title(client, portal_headers, movie))
+
+
+def test_the_status_menu_follows_the_kind_of_a_search_hit():
+    from web.templatetags.web_extras import status_options
+
+    def values(**kwargs) -> list[str]:
+        return [value for value, _ in status_options(**kwargs)]
+
+    assert 'completed' in values(fields={'provider': 'tmdb_movie'})
+    assert 'completed' not in values(fields={'provider': 'tmdb_tv'})
+    assert 'completed' not in values(fields={'provider': 'anilist'})
+    assert 'completed' not in values(title=make_show()[0])
+    assert 'completed' in values(title=make_movie('Film'))
+    assert 'completed' in values()
+
+
+def test_completed_is_refused_for_a_series_by_the_status_endpoint(
+    client, portal_headers, alice, synced_show
+):
+    response = post(client, portal_headers, synced_show, 'status', status='completed')
+    assert response.status_code == 400
+    assert not LibraryEntry.objects.for_user(alice).exists()
+    assert not WatchEvent.objects.for_user(alice).exists()

@@ -6,7 +6,6 @@ from django.db import IntegrityError
 from django.utils import timezone
 from tracking import adding
 from tracking.models import AddRequest, LibraryEntry, WatchEvent
-from tracking.queries import progress
 from tracking_helpers import make_movie, make_show
 
 pytestmark = pytest.mark.django_db
@@ -463,14 +462,13 @@ def link_synced(title: Title, provider: str, external_id: str) -> Title:
     return title
 
 
-def test_a_synced_show_added_as_completed_marks_every_aired_episode(alice, today):
-    show, episodes, _ = make_show(status='ended', dated=(-30, -23, -16), extra=False)
-    link_synced(show, 'tmdb_tv', '77')
-    entry = adding.request_add(alice, 'tmdb_tv', '77', 'completed')
-    assert entry.status == 'completed'
-    assert WatchEvent.objects.for_user(alice).filter(title=show).count() == 3
-    state = progress(alice, show)
-    assert (state.watched, state.total) == (3, 3)
+@pytest.mark.parametrize('provider', ['tmdb_tv', 'anilist'])
+def test_a_series_cannot_be_added_as_completed(alice, today, provider):
+    # Completed is automatic for a series; nothing is created or queued.
+    with pytest.raises(ValueError, match='automatic'):
+        adding.request_add(alice, provider, '77', 'completed')
+    assert not LibraryEntry.objects.for_user(alice).exists()
+    assert not AddRequest.objects.for_user(alice).exists()
 
 
 def test_a_released_movie_added_as_completed_gets_one_viewing(alice, today):
@@ -490,25 +488,11 @@ def test_other_statuses_add_no_viewings(alice, today, status):
 
 
 def test_an_existing_entry_is_left_alone_when_adding_as_completed(alice, today):
-    show, _, _ = make_show(status='ended', dated=(-30, -23, -16), extra=False)
-    link_synced(show, 'tmdb_tv', '77')
-    LibraryEntry.objects.create(user=alice, title=show, status='planned')
-    entry = adding.request_add(alice, 'tmdb_tv', '77', 'completed')
+    movie = link_synced(make_movie(), 'tmdb_movie', '78')
+    LibraryEntry.objects.create(user=alice, title=movie, status='planned')
+    entry = adding.request_add(alice, 'tmdb_movie', '78', 'completed')
     assert entry.status == 'planned'
     assert not WatchEvent.objects.for_user(alice).exists()
-
-
-def test_the_job_adds_a_show_as_completed_with_every_episode_watched(
-    alice, fake_clients, today
-):
-    request = AddRequest.objects.create(
-        user=alice, provider='tmdb_tv', external_id='1396', status='completed'
-    )
-    assert adding.add_title_task.call_local(request.pk) == 'done'
-    request.refresh_from_db()
-    state = progress(alice, request.title)
-    assert state.total == 6 and state.watched == 6
-    assert LibraryEntry.objects.for_user(alice).get().status == 'completed'
 
 
 def test_the_job_adds_a_movie_as_completed_with_one_viewing(alice, fake_clients, today):

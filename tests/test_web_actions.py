@@ -902,7 +902,7 @@ def test_pages_and_responses_never_repeat_a_dom_id(
     assert_unique_ids(open_title(client, portal_headers, synced_show))
     assert_unique_ids(open_title(client, portal_headers, movie))
     html = act(
-        client, portal_headers, f'/titles/{synced_show.pk}/status/', status='completed'
+        client, portal_headers, f'/titles/{synced_show.pk}/status/', status='dropped'
     ).content.decode()
     # the panel is the main fragment; only the episode section travels out of band
     assert html.count('hx-swap-oob') == 1

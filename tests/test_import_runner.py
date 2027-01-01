@@ -129,7 +129,8 @@ def test_import_runs_end_to_end(
     }
     assert (by_kind['movie'].status, by_kind['movie'].score) == ('completed', 8)
     assert (by_kind['tv'].status, by_kind['tv'].score) == ('watching', 9)
-    assert (by_kind['anime'].status, by_kind['anime'].score) == ('completed', 7)
+    # Completed in the file, but not every episode is watched: the rule wins.
+    assert (by_kind['anime'].status, by_kind['anime'].score) == ('watching', 7)
     events = {
         kind: WatchEvent.objects.for_user(alice).filter(title=entry.title).count()
         for kind, entry in by_kind.items()

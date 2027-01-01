@@ -123,6 +123,14 @@ you can check off). Settings has the interface and metadata languages.
 - Episodes count towards progress only in the main seasons; OVAs, movies and specials of
   an anime can be checked off but do not change progress, the next episode or the
   automatic "completed" status.
+- "Completed" is automatic for a series and anime: there is no such choice in the status
+  menu (a movie keeps it). A watching title becomes Completed when it has main episodes
+  and every one is watched, whatever the provider says about the show, so a series
+  between seasons with nothing announced counts as finished. It goes back to Watching as
+  soon as the catalog lists a main episode you have not watched, even one without a date,
+  or you uncheck an episode, so new episodes notify you again. The rule runs when you
+  change your viewings and after each catalog sync of the title. Planned and Dropped
+  are your own choice and are never changed by it. An import applies the same rule.
 - The worker syncs titles that are in someone's library (watching and planned first) and
   titles never synced; a title nobody tracks is refreshed when someone opens its page.
   Translations are fetched lazily in the user's metadata language and cleaned up weekly.

@@ -11,7 +11,6 @@ from providers.search import SearchResults
 from providers.types import SearchHit
 from redis.exceptions import ConnectionError as RedisConnectionError
 from tracking.models import AddRequest, LibraryEntry, WatchEvent
-from tracking.queries import progress
 from tracking_helpers import make_show
 
 pytestmark = pytest.mark.django_db
@@ -590,7 +589,7 @@ def test_a_finished_add_never_shows_another_users_status(
     assert 'Added' in html and 'Dropped' not in html
 
 
-def test_adding_a_synced_show_as_completed_from_search_marks_it_watched(
+def test_adding_a_series_as_completed_from_search_is_refused(
     client, portal_headers, alice, today
 ):
     show, _, _ = make_show(status='ended', dated=(-30, -23, -16), extra=False)
@@ -599,11 +598,9 @@ def test_adding_a_synced_show_as_completed_from_search_marks_it_watched(
     response = client.post(
         '/search/add/', {**ADD, 'status': 'completed'}, **portal_headers
     )
-    assert response.status_code == 200
-    assert LibraryEntry.objects.for_user(alice).get().status == 'completed'
-    state = progress(alice, show)
-    assert (state.watched, state.total) == (3, 3)
-    assert WatchEvent.objects.for_user(alice).filter(title=show).count() == 3
+    assert response.status_code == 400
+    assert not LibraryEntry.objects.for_user(alice).exists()
+    assert not WatchEvent.objects.for_user(alice).exists()
 
 
 def break_the_queue(monkeypatch, error=None) -> list[int]:

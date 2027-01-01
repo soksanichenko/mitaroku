@@ -112,20 +112,46 @@ def _lock_existing_entry(user, title: Title) -> LibraryEntry | None:
 def _after_watching(user, entry: LibraryEntry, title: Title) -> None:
     """Apply the status rules after viewings were added and save the entry.
 
-    A Planned or Dropped entry becomes Watching. A Watching entry of an ended or
-    canceled series with every main episode watched becomes Completed. Completed
-    is left alone, so a rewatch does not reopen it.
+    A Planned or Dropped entry becomes Watching; then ``settled_status`` decides
+    between Watching and Completed.
     """
     if entry.status in (Status.PLANNED, Status.DROPPED):
         entry.status = Status.WATCHING
-    if entry.status == Status.WATCHING and title.status in (
-        Title.Status.ENDED,
-        Title.Status.CANCELED,
-    ):
-        state = progress(user, title)
-        if state.total and state.watched == state.total:
-            entry.status = Status.COMPLETED
+    state = progress(user, title)
+    entry.status = settled_status(entry.status, state.watched, state.total)
     entry.save(update_fields=['status', 'updated_at'])
+
+
+def settled_status(status: str, watched: int, total: int) -> str:
+    """Return the status a series entry has, given its progress.
+
+    Completed is automatic for a series: a Watching or Completed entry is
+    Completed when it has main episodes and every one is watched, else Watching.
+    That holds whatever the provider says about the title, so a show between
+    seasons with nothing announced is Completed, and is Watching again the moment
+    the catalog lists an episode the user has not seen. Planned and Dropped are
+    the user's own choice and are never changed here.
+
+    Args:
+        status: The entry's current ``LibraryEntry.Status``.
+        watched: The main episodes the user has watched.
+        total: The main episodes the catalog has, dated or not.
+
+    Returns:
+        The status the entry should have.
+    """
+    if status not in (Status.WATCHING, Status.COMPLETED):
+        return status
+    return Status.COMPLETED if total and watched == total else Status.WATCHING
+
+
+def _settle(user, entry: LibraryEntry, title: Title) -> None:
+    """Re-apply the automatic status to a locked series entry after unwatching."""
+    state = progress(user, title)
+    status = settled_status(entry.status, state.watched, state.total)
+    if status != entry.status:
+        entry.status = status
+        entry.save(update_fields=['status', 'updated_at'])
 
 
 def _add_viewings(user, title: Title, episodes: list[Episode], now: datetime) -> int:
@@ -161,9 +187,10 @@ def set_status(
 ) -> LibraryEntry | None:
     """Create or update the library entry, or remove it.
 
-    Completed marks every aired main episode of a series watched, and adds a
-    viewing to a released movie that has none. Removing the entry keeps the
-    watch events, so adding the title again restores its progress.
+    Completed adds a viewing to a released movie that has none. For a series it is
+    automatic (see ``settled_status``) and cannot be set. Setting Watching on a
+    series settles at once, so a fully watched one becomes Completed. Removing the
+    entry keeps the watch events, so adding the title again restores its progress.
 
     Args:
         user: The owner of the library.
@@ -176,10 +203,13 @@ def set_status(
         The entry, or None when it was removed.
 
     Raises:
-        ValueError: If ``status`` is not a valid status.
+        ValueError: If ``status`` is not a valid status, or is Completed for a
+            series.
     """
     if status is not None and status not in Status.values:
         raise ValueError(f'Unknown status: {status!r}')
+    if status == Status.COMPLETED and title.kind != Title.Kind.MOVIE:
+        raise ValueError('Completed is automatic for a series')
     now = now or timezone.now()
     today = today or timezone.localdate()
     with transaction.atomic():
@@ -200,10 +230,8 @@ def set_status(
                 )
                 if released and not seen:
                     WatchEvent.objects.create(user=user, title=title, watched_at=now)
-            else:
-                _add_viewings(
-                    user, title, aired_episodes(main_episodes(title), title, today), now
-                )
+        elif title.kind != Title.Kind.MOVIE:
+            _settle(user, entry, title)
         return entry
 
 
@@ -290,8 +318,10 @@ def set_episode_watched(
     title = episode.season.title
     if not watched:
         with transaction.atomic():
-            _lock_existing_entry(user, title)
+            entry = _lock_existing_entry(user, title)
             _delete_viewings(user, title, episode)
+            if entry:
+                _settle(user, entry, title)
         return
     now = now or timezone.now()
     today = today or timezone.localdate()
@@ -414,10 +444,12 @@ def set_season_watched(
     if watched:
         return mark_episodes(user, title, season.episodes.all(), now=now, today=today)
     with transaction.atomic():
-        _lock_existing_entry(user, title)
+        entry = _lock_existing_entry(user, title)
         deleted, _ = (
             WatchEvent.objects.for_user(user).filter(episode__season=season).delete()
         )
+        if entry:
+            _settle(user, entry, title)
         return deleted
 
 
@@ -458,12 +490,14 @@ def set_title_watched(
         )
         return mark_episodes(user, title, episodes, now=now, today=today)
     with transaction.atomic():
-        _lock_existing_entry(user, title)
+        entry = _lock_existing_entry(user, title)
         deleted, _ = (
             WatchEvent.objects.for_user(user)
             .filter(title=title, episode__isnull=False)
             .delete()
         )
+        if entry:
+            _settle(user, entry, title)
         return deleted
 
 

@@ -271,7 +271,9 @@ def test_up_to_sends_the_earlier_groups_lazy_with_their_counts(
     assert WatchEvent.objects.for_user(alice).count() == 605
 
 
-def test_watch_all_and_completing_are_small(client, portal_headers, alice, long_show):
+def test_watch_all_is_small_and_completes_the_show(
+    client, portal_headers, alice, long_show
+):
     title, seasons = long_show
     response = htmx(
         client, portal_headers, 'post', f'/titles/{title.pk}/watch-all/', watched='1'
@@ -281,19 +283,8 @@ def test_watch_all_and_completing_are_small(client, portal_headers, alice, long_
     assert 'id="episodes"' in html
     assert '60/60' in header(html, seasons[9])
     assert rows_of(html, seasons[9]) == ''
-    WatchEvent.objects.for_user(alice).delete()
-    LibraryEntry.objects.for_user(alice).delete()
-    status = htmx(
-        client,
-        portal_headers,
-        'post',
-        f'/titles/{title.pk}/status/',
-        status='completed',
-    ).content.decode()
-    assert len(status.encode()) < PAGE_LIMIT
-    assert 'id="episodes"' in status and 'hx-swap-oob="true"' in status
-    assert '60/60' in header(status, seasons[15])
-    assert rows_of(status, seasons[15]) == ''
+    # Watching the last episode completes the show by itself.
+    assert LibraryEntry.objects.for_user(alice).get().status == 'completed'
 
 
 def anilist_show(today, rows=12):

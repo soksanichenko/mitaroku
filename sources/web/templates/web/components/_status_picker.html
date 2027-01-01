@@ -16,7 +16,7 @@ Variables:
           the response replaces the target (hx-swap="outerHTML")
   swap    optional hx-swap; "none" for a page that ignores the response and refreshes
           itself afterwards (the library)
-{% endcomment %}{% load i18n web_extras %}{% if title %}{% title_name title as name %}{% elif display_name %}{% firstof display_name as name %}{% else %}{% trans 'Untitled' as name %}{% endif %}{% status_options as options %}
+{% endcomment %}{% load i18n web_extras %}{% if title %}{% title_name title as name %}{% elif display_name %}{% firstof display_name as name %}{% else %}{% trans 'Untitled' as name %}{% endif %}{% status_options title fields as options %}
 <div class="mt-picker" x-data="{ open: false, up: false, toggle() { this.open = !this.open; this.up = false; if (this.open) this.$nextTick(() => { this.up = mtMenuUp(this.$refs.trigger, this.$refs.menu) }) } }" @keydown.escape="open = false; $refs.trigger.focus()" @click.outside="open = false">
   {% for field, value in fields.items %}<input type="hidden" name="{{ field }}" value="{{ value }}">{% endfor %}
   {% if entry %}

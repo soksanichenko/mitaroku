@@ -144,11 +144,11 @@ def test_overwrite_replaces_but_never_erases(alice, synced_show):
         user=alice, title=synced_show, status='dropped', score=3, note='mine'
     )
     result = write(
-        alice, synced_show, plan(status='completed', score=0, note=''), overwrite=True
+        alice, synced_show, plan(status='planned', score=0, note=''), overwrite=True
     )
     entry = entry_of(alice, synced_show)
     assert result.entry == 'overwritten'
-    assert (entry.status, entry.score, entry.note) == ('completed', 3, 'mine')
+    assert (entry.status, entry.score, entry.note) == ('planned', 3, 'mine')
 
     write(
         alice,
@@ -157,7 +157,7 @@ def test_overwrite_replaces_but_never_erases(alice, synced_show):
         overwrite=True,
     )
     entry = entry_of(alice, synced_show)
-    assert (entry.status, entry.score, entry.note) == ('completed', 6, 'theirs')
+    assert (entry.status, entry.score, entry.note) == ('planned', 6, 'theirs')
 
 
 def test_other_users_data_is_untouched(alice, bob, synced_show):
@@ -605,3 +605,53 @@ def test_anime_part_written_twice_adds_nothing(alice):
     second = write(alice, title, anime_plan(2, LONG_AGO))
     assert (second.viewings_added, second.viewings_existing) == (0, 2)
     assert events(alice, title).count() == 2
+
+
+def test_a_completed_series_with_unwatched_episodes_is_stored_as_watching(
+    alice, synced_show
+):
+    # Three episodes have aired; one is dated later and one has no date yet.
+    write(
+        alice,
+        synced_show,
+        plan(status='completed', season_marks=[SeasonMark(1, date(2025, 3, 1))]),
+    )
+    assert entry_of(alice, synced_show).status == 'watching'
+
+
+def test_a_series_with_every_main_episode_watched_is_stored_as_completed(alice):
+    title, _, _ = make_show(dated=(-30, -23), extra=False)
+    write(
+        alice,
+        title,
+        plan(status='watching', season_marks=[SeasonMark(1, date(2025, 3, 1))]),
+    )
+    assert entry_of(alice, title).status == 'completed'
+
+
+def test_an_overwritten_entry_is_settled_too(alice):
+    title, _, _ = make_show(dated=(-30, -23), extra=False)
+    LibraryEntry.objects.create(user=alice, title=title, status='dropped')
+    write(
+        alice,
+        title,
+        plan(status='watching', season_marks=[SeasonMark(1, date(2025, 3, 1))]),
+        overwrite=True,
+    )
+    assert entry_of(alice, title).status == 'completed'
+
+
+def test_a_planned_or_dropped_series_keeps_its_status_whatever_was_watched(alice):
+    for status in ('planned', 'dropped'):
+        title, _, _ = make_show(status, dated=(-30, -23), extra=False)
+        write(
+            alice,
+            title,
+            plan(status=status, season_marks=[SeasonMark(1, date(2025, 3, 1))]),
+        )
+        assert entry_of(alice, title).status == status
+
+
+def test_a_completed_movie_stays_completed(alice, synced_movie):
+    write(alice, synced_movie, plan('movie', status='completed'))
+    assert entry_of(alice, synced_movie).status == 'completed'

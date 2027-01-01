@@ -1,8 +1,11 @@
 """Merge the plans that resolved to one catalog title and write them for a user.
 
-The file's status and score are written as they are: nothing here goes through
+The file's status and score are written as they are, and nothing here goes through
 ``tracking.services`` (no ``set_status``, no status rules after watching), so a
-Planned show with watched episodes stays Planned.
+Planned show with watched episodes stays Planned. The one exception is the
+automatic Completed of a series: once the viewings are written, a Watching or
+Completed series is settled by ``settled_status``, so a show the file calls
+Completed with episodes still unwatched is Watching.
 """
 
 import logging
@@ -16,7 +19,8 @@ from django.db import transaction
 from notifications.moments import user_zone
 from providers.models import AnimeMapping
 from tracking.models import LibraryEntry, WatchEvent
-from tracking.queries import aired_episodes, main_episodes
+from tracking.queries import aired_episodes, main_episodes, progress
+from tracking.services import settled_status
 
 from .entries import NOTE_LIMIT, EntryPlan
 from .records import Moment
@@ -415,6 +419,16 @@ def _write_entry(user: User, title: Title, plan: EntryPlan, overwrite: bool) -> 
     return 'overwritten'
 
 
+def _settle_entry(user: User, title: Title) -> None:
+    """Give the series entry the status its viewings call for (Watching or Completed)."""
+    entry = LibraryEntry.objects.for_user(user).get(title=title)
+    state = progress(user, title)
+    status = settled_status(entry.status, state.watched, state.total)
+    if status != entry.status:
+        entry.status = status
+        entry.save(update_fields=['status', 'updated_at'])
+
+
 def write_title(
     user: User,
     title: Title,
@@ -454,6 +468,8 @@ def write_title(
         writer.viewings.save()
         if writer.incomplete():
             writer.flags['incomplete'] += 1
+        if title.kind != Title.Kind.MOVIE:
+            _settle_entry(user, title)
     logger.info(
         'Wrote title %s: entry %s, %s viewings added, %s existing',
         title.pk,

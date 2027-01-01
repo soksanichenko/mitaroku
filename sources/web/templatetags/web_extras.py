@@ -205,9 +205,29 @@ def rating_source_name(source: str) -> str:
 
 
 @register.simple_tag
-def status_options() -> list[tuple[str, str]]:
-    """Return ``(value, label)`` for every status, in display order."""
-    return [(value, str(label)) for value, label in STATUS_LABELS.items()]
+def status_options(title=None, fields=None) -> list[tuple[str, str]]:
+    """Return ``(value, label)`` for the statuses a user can pick, in display order.
+
+    Completed is automatic for a series and anime, so it is offered for a movie
+    only. The kind comes from the title, or, for a search hit that has no title
+    yet, from the provider in its form fields. Without either, every status is
+    offered.
+
+    Args:
+        title: The catalog title, or an empty value.
+        fields: The hidden form fields of a search hit (``provider``).
+    """
+    if title:
+        series = title.kind != Title.Kind.MOVIE
+    elif fields:
+        series = fields.get('provider') in ('tmdb_tv', 'anilist')
+    else:
+        series = False
+    return [
+        (value, str(label))
+        for value, label in STATUS_LABELS.items()
+        if not (series and value == LibraryEntry.Status.COMPLETED)
+    ]
 
 
 @register.simple_tag

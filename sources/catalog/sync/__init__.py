@@ -8,6 +8,7 @@ from catalog.models import ExternalId, Title
 from catalog.sync.anime import sync_anime
 from catalog.sync.common import Clients, default_clients
 from catalog.sync.movies import sync_movie
+from catalog.sync.settle import settle_title
 from catalog.sync.tv import sync_tv
 from django.db import IntegrityError, transaction
 from django.utils import timezone
@@ -47,6 +48,11 @@ def sync_title(
     except Exception:
         # A notification failure must never fail or retry the sync itself.
         logger.exception('Recording the release change of title %s failed', title.pk)
+    try:
+        # New or removed episodes change which series are finished for their users.
+        settle_title(title, now)
+    except Exception:
+        logger.exception('Settling the statuses of title %s failed', title.pk)
 
 
 def find_franchise_title(hit: SearchHit, clients: Clients | None) -> Title | None:
