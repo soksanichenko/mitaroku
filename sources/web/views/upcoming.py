@@ -1,10 +1,11 @@
 """Upcoming view: the next episode or premiere of every title the user follows."""
 
+import re
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 from catalog.models import EpisodeTranslation, TitleTranslation
-from catalog.translations import FALLBACK_LANGUAGE
+from catalog.translations import FALLBACK_LANGUAGE, localized_title
 from django.db.models import Prefetch, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
@@ -14,6 +15,10 @@ from tracking import queries
 
 # Days from today up to which a date belongs to "This week".
 WEEK_DAYS = 7
+# The calendar shows months from January of the first year to December of the last.
+MIN_YEAR = 2000
+MAX_YEAR = 2100
+MONTH = re.compile(r'(\d{4})-(\d{2})')
 
 
 @dataclass(frozen=True)
@@ -67,12 +72,91 @@ def _groups(items: list[queries.UpcomingItem], today: date) -> list[Group]:
     ]
 
 
-def upcoming(request: HttpRequest) -> HttpResponse:
-    """Render the releases to come, grouped by how far away they are."""
-    today = timezone.localdate()
-    items = queries.upcoming(request.user, today=today)
-    # The names are looked up by the template tags; load the texts in two queries.
-    languages = [request.user.profile.metadata_language, FALLBACK_LANGUAGE]
+@dataclass(frozen=True)
+class CalDay:
+    """A day of the calendar grid.
+
+    Attributes:
+        date: The day.
+        in_month: False for the days of a neighbouring month that fill the first
+            and the last week; they never hold releases.
+        is_today: Whether it is today.
+        is_past: Whether it is before today.
+        items: The releases of the day, sorted by the title name.
+    """
+
+    date: date
+    in_month: bool
+    is_today: bool
+    is_past: bool
+    items: list[queries.UpcomingItem]
+
+
+@dataclass(frozen=True)
+class Month:
+    """A month of the calendar.
+
+    Attributes:
+        first: The first day of the month.
+        days: The days of the grid, whole weeks from Monday to Sunday.
+        previous: The first day of the month before, or None at the limit.
+        next: The first day of the month after, or None at the limit.
+    """
+
+    first: date
+    days: list[CalDay]
+    previous: date | None
+    next: date | None
+
+
+def parse_month(value: str, today: date) -> date:
+    """Return the first day of the month named by ``value`` (``YYYY-MM``).
+
+    Args:
+        value: The ``month`` query parameter.
+        today: The current date.
+
+    Returns:
+        The first day of that month; of the current month when ``value`` is not a
+        month or lies outside ``MIN_YEAR`` to ``MAX_YEAR``.
+    """
+    found = MONTH.fullmatch(value)
+    if found:
+        year, month = int(found.group(1)), int(found.group(2))
+        if MIN_YEAR <= year <= MAX_YEAR and 1 <= month <= 12:
+            return date(year, month, 1)
+    return today.replace(day=1)
+
+
+def _shift(first: date, months: int) -> date | None:
+    """Return the first day of the month ``months`` after ``first`` (None if out)."""
+    index = first.year * 12 + first.month - 1 + months
+    year, month = divmod(index, 12)
+    if not MIN_YEAR <= year <= MAX_YEAR:
+        return None
+    return date(year, month + 1, 1)
+
+
+def grid_days(first: date) -> list[date]:
+    """Return the days of the grid of a month: whole weeks, Monday first.
+
+    Args:
+        first: The first day of the month.
+
+    Returns:
+        The dates from the Monday on or before ``first`` to the Sunday on or after
+        the last day of the month.
+    """
+    following = _shift(first, 1) or date(MAX_YEAR + 1, 1, 1)
+    last = following - timedelta(days=1)
+    start = first - timedelta(days=first.weekday())
+    end = last + timedelta(days=6 - last.weekday())
+    return [start + timedelta(days=n) for n in range((end - start).days + 1)]
+
+
+def _load_names(items: list[queries.UpcomingItem], language: str) -> None:
+    """Load the name texts of the titles and episodes of ``items`` in two queries."""
+    languages = [language, FALLBACK_LANGUAGE]
     prefetch_related_objects(
         [item.title for item in items],
         Prefetch(
@@ -87,6 +171,58 @@ def upcoming(request: HttpRequest) -> HttpResponse:
             queryset=EpisodeTranslation.objects.filter(language__in=languages),
         ),
     )
+
+
+def build_month(user, first: date, today: date) -> Month:
+    """Build the calendar of the month that starts on ``first``.
+
+    Args:
+        user: The owner of the library.
+        first: The first day of the month.
+        today: The current date.
+
+    Returns:
+        The month with the releases of the Watching titles on their days.
+    """
+    language = user.profile.metadata_language
+    dates = grid_days(first)
+    found = [
+        item
+        for item in queries.releases_between(user, dates[0], dates[-1])
+        if item.date.month == first.month
+    ]
+    _load_names(found, language)
+    by_day: dict[date, list[queries.UpcomingItem]] = {}
+    for item in found:
+        by_day.setdefault(item.date, []).append(item)
+    days = []
+    for day in dates:
+        items = sorted(
+            by_day.get(day, []),
+            key=lambda i: (
+                localized_title(i.title, language)[0].casefold(),
+                i.title.pk,
+                i.episode.pk if i.episode else 0,
+            ),
+        )
+        days.append(
+            CalDay(
+                date=day,
+                in_month=day.month == first.month,
+                is_today=day == today,
+                is_past=day < today,
+                items=items,
+            )
+        )
+    return Month(first, days, _shift(first, -1), _shift(first, 1))
+
+
+def upcoming(request: HttpRequest) -> HttpResponse:
+    """Render the releases to come, grouped by how far away they are."""
+    today = timezone.localdate()
+    items = queries.upcoming(request.user, today=today)
+    # The names are looked up by the template tags.
+    _load_names(items, request.user.profile.metadata_language)
     return render(
         request,
         'web/upcoming.html',
