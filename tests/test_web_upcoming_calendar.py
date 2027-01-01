@@ -1,8 +1,12 @@
+import re
 from datetime import date, timedelta
 
 import pytest
 from catalog.models import Episode, Season, Title, TitleTranslation
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from tracking.models import LibraryEntry
+from tracking_helpers import make_movie, make_show, watch
 from web.views import upcoming as views
 
 pytestmark = pytest.mark.django_db
@@ -144,3 +148,222 @@ def test_a_day_sorts_its_releases_by_the_title_in_the_users_language(alice):
     alice.profile.save()
     month = cells(views.build_month(alice, date(2027, 1, 1), TODAY))
     assert [i.title for i in month[day].items] == [zed, abe]
+
+
+# The page. The ``today`` fixture freezes the date at 2026-10-19.
+
+HTMX = {'HTTP_HX_REQUEST': 'true'}
+
+
+def page(client, headers, query: str = '', **extra) -> str:
+    """Return the HTML of ``/upcoming/`` with ``query``."""
+    response = client.get(f'/upcoming/{query}', **headers, **extra)
+    assert response.status_code == 200
+    return response.content.decode()
+
+
+def cell(html: str, iso: str) -> str:
+    """Return the HTML of the day cell of ``iso`` (empty if there is none)."""
+    grid = html.split('<ol class="mt-cal-grid">')[-1].split('</ol>')[0]
+    for part in grid.split('<li class="mt-cal-day')[1:]:
+        if f'datetime="{iso}"' in part:
+            return part
+    return ''
+
+
+def track(user, title, status: str = 'watching') -> LibraryEntry:
+    """Put ``title`` into the library of ``user``."""
+    return LibraryEntry.objects.create(user=user, title=title, status=status)
+
+
+def watching_show(user, name: str, *offsets: int, **fields):
+    """Create a tracked main-season show with episodes ``offsets`` days from today."""
+    title, episodes, _ = make_show(name, dated=offsets, extra=False, **fields)
+    track(user, title)
+    return title, episodes
+
+
+def test_the_calendar_is_the_default_view_and_the_list_is_one_toggle_away(
+    client, portal_headers, alice, today
+):
+    watching_show(alice, 'Weekly', 3)
+    html = page(client, portal_headers)
+    assert 'id="up-calendar"' in html
+    assert 'mt-up-group' not in html
+    listing = page(client, portal_headers, '?view=list')
+    assert 'mt-up-group' in listing
+    assert 'id="up-calendar"' not in listing
+    assert re.search(r'<a[^>]*href="/upcoming/\?view=list"', html)
+    assert re.search(r'<a[^>]*aria-current="page"[^>]*>\s*Calendar', html)
+    assert re.search(r'<a[^>]*aria-current="page"[^>]*>\s*List', listing)
+
+
+def test_a_release_is_in_the_cell_of_its_day(client, portal_headers, alice, today):
+    watching_show(alice, 'Weekly', 3, 10)
+    html = page(client, portal_headers)
+    first = cell(html, '2026-10-22')
+    assert 'Weekly' in first and 'S1E1' in first
+    assert 'Weekly' in cell(html, '2026-10-29')
+    assert 'Weekly' not in cell(html, '2026-10-23')
+
+
+def test_a_movie_is_a_premiere_on_its_day(client, portal_headers, alice, today):
+    track(alice, make_movie('Film', release_offset=4))
+    assert 'Movie premiere' in cell(page(client, portal_headers), '2026-10-23')
+
+
+def test_titles_are_escaped(client, portal_headers, alice, today):
+    watching_show(alice, '<script>alert(1)</script>', 3)
+    html = page(client, portal_headers)
+    assert '<script>alert(1)' not in html
+    assert '&lt;script&gt;alert(1)' in cell(html, '2026-10-22')
+
+
+def test_more_than_three_releases_get_a_more_button(
+    client, portal_headers, alice, today
+):
+    for index in range(4):
+        watching_show(alice, f'Show {index}', 3)
+    day = cell(page(client, portal_headers), '2026-10-22')
+    assert day.count('class="mt-cal-ev') == 4
+    assert day.count('mt-cal-extra') == 1
+    assert re.search(r'<button[^>]*mt-cal-more[^>]*>\s*\+1 more', day)
+
+
+def test_three_releases_need_no_more_button(client, portal_headers, alice, today):
+    for index in range(3):
+        watching_show(alice, f'Show {index}', 3)
+    day = cell(page(client, portal_headers), '2026-10-22')
+    assert day.count('class="mt-cal-ev') == 3
+    assert 'mt-cal-more' not in day and 'mt-cal-extra' not in day
+
+
+def test_the_month_parameter_chooses_the_month(client, portal_headers, alice, today):
+    assert '>October 2026<' in page(client, portal_headers)
+    html = page(client, portal_headers, '?month=2026-11')
+    assert '>November 2026<' in html
+    assert cell(html, '2026-11-15')
+    assert '>October 2026<' in page(client, portal_headers, '?month=garbage')
+
+
+def test_the_month_links_lead_to_the_neighbours(client, portal_headers, alice, today):
+    html = page(client, portal_headers)
+    previous = re.search(r'<a [^>]*mt-cal-prev[^>]*>', html).group()
+    following = re.search(r'<a [^>]*mt-cal-next[^>]*>', html).group()
+    assert 'href="/upcoming/?month=2026-09"' in previous
+    assert 'href="/upcoming/?month=2026-11"' in following
+    assert 'aria-label="Previous month: September 2026"' in previous
+    assert 'aria-label="Next month: November 2026"' in following
+    assert 'hx-get="/upcoming/?month=2026-09"' in previous
+    assert 'hx-get="/upcoming/?month=2026-11"' in following
+    for link in (previous, following):
+        assert 'hx-target="#up-calendar"' in link
+        assert 'hx-swap="outerHTML"' in link
+        assert 'hx-push-url="true"' in link
+
+
+def test_the_month_links_end_at_the_limits(client, portal_headers, alice, today):
+    first = page(client, portal_headers, '?month=2000-01')
+    assert 'mt-cal-prev' not in first and 'mt-cal-next' in first
+    last = page(client, portal_headers, '?month=2100-12')
+    assert 'mt-cal-next' not in last and 'mt-cal-prev' in last
+
+
+def test_the_undated_block_shows_in_both_views(client, portal_headers, alice, today):
+    title, _, _ = make_show('Waiting', dated=(None,), extra=False)
+    track(alice, title)
+    for query in ('', '?view=list'):
+        html = page(client, portal_headers, query)
+        assert 'Date not announced' in html
+        assert 'Waiting' in html.split('Date not announced', 1)[1]
+    Title.objects.filter(pk=title.pk).update(status='ended')
+    assert 'Date not announced' not in page(client, portal_headers)
+
+
+def test_the_htmx_answer_is_only_the_calendar_region(
+    client, portal_headers, alice, today
+):
+    response = client.get('/upcoming/?month=2026-11', **portal_headers, **HTMX)
+    html = response.content.decode()
+    assert 'id="up-calendar"' in html
+    assert '<html' not in html
+    assert re.search(
+        r'<p id="up-live"[^>]*hx-swap-oob="innerHTML"[^>]*>November 2026<', html
+    )
+    assert 'HX-Request' in response['Vary']
+    full = client.get('/upcoming/?month=2026-11', **portal_headers)
+    assert '<html' in full.content.decode()
+    restore = client.get(
+        '/upcoming/?month=2026-11',
+        **portal_headers,
+        **HTMX,
+        HTTP_HX_HISTORY_RESTORE_REQUEST='true',
+    )
+    assert '<html' in restore.content.decode()
+
+
+def test_the_page_has_a_live_region_outside_the_region(
+    client, portal_headers, alice, today
+):
+    html = page(client, portal_headers)
+    assert re.search(r'<p id="up-live"[^>]*role="status"', html)
+    assert html.index('id="up-live"') < html.index('id="up-calendar"')
+
+
+def test_only_watching_titles_appear(client, portal_headers, alice, today):
+    for index, status in enumerate(['planned', 'dropped', 'completed']):
+        title, _, _ = make_show(f'Not {status}', dated=(3,), extra=False)
+        track(alice, title, status)
+    track(alice, make_movie('Not film', release_offset=3), 'planned')
+    assert 'Not ' not in cell(page(client, portal_headers), '2026-10-22')
+
+
+def test_extra_episodes_do_not_appear(client, portal_headers, alice, today):
+    title, _, extra = make_show('Specials', dated=(40,), extra=True)
+    Episode.objects.filter(pk=extra.pk).update(air_date=date(2026, 10, 22))
+    track(alice, title)
+    assert 'Specials' not in cell(page(client, portal_headers), '2026-10-22')
+
+
+def test_other_users_titles_do_not_appear(client, portal_headers, alice, bob, today):
+    watching_show(bob, 'Bobs', 3)
+    assert 'Bobs' not in page(client, portal_headers)
+
+
+def test_past_and_watched_releases_show_dimmed_and_today_is_marked(
+    client, portal_headers, alice, today
+):
+    _, episodes = watching_show(alice, 'Done', -3, 0)
+    watch(alice, episodes[0])
+    html = page(client, portal_headers)
+    past = cell(html, '2026-10-16')
+    assert 'Done' in past and 'is-past' in past.split('>')[0]
+    current = cell(html, '2026-10-19')
+    assert 'is-today' in current.split('>')[0] and 'Done' in current
+    assert 'is-past' not in current.split('>')[0]
+
+
+def test_every_day_is_named_for_screen_readers(client, portal_headers, alice, today):
+    html = page(client, portal_headers)
+    grid = html.split('<ol class="mt-cal-grid">')[-1].split('</ol>')[0]
+    days = re.findall(r'<time datetime="(\d{4}-\d{2}-\d{2})"', grid)
+    assert days[0] == '2026-09-28' and days[-1] == '2026-11-01'
+    assert len(days) == len(set(days)) == 35
+    assert re.search(r'class="mt-cal-dow"[^>]*aria-hidden="true"', html)
+    assert 'Thu, Oct 22' in cell(html, '2026-10-22')
+
+
+def test_the_query_count_does_not_grow_with_the_releases(
+    client, portal_headers, alice, today
+):
+    def count() -> int:
+        with CaptureQueriesContext(connection) as ran:
+            page(client, portal_headers)
+        return len(ran)
+
+    watching_show(alice, 'First', 2, 9)
+    count()  # the first request also creates the session and the profile
+    before = count()
+    for index in range(5):
+        watching_show(alice, f'More {index}', 3, 10, 17)
+    assert count() == before

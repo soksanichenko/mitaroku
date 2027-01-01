@@ -2,17 +2,26 @@
 {% block title %}{% trans 'Upcoming' %}{% endblock %}
 {% block content %}
 {% comment %}
-The releases to come, grouped by distance from today (web.views.upcoming). The page
-is a plain, fully rendered GET: there is no request after the load, so it has no
-loading or error state of its own; a failed load is the browser's error page, and
-the shared state components cover what is left (the empty state below).
+The releases of the titles being watched (web.views.upcoming): a month calendar, or
+the list of the next release of each title grouped by distance from today
+(``?view=list``). The page is a plain, fully rendered GET; a change of month is an
+HTMX swap of the calendar region alone. There is no loading or error state of its own:
+a failed load is the browser's error page, and the shared state components cover what
+is left (the empty state of the list).
 {% endcomment %}
 <div class="mt-upcoming">
   <div class="mt-up-head">
     <h1 class="mt-page-title">{% trans 'Upcoming' %}</h1>
     <p class="mt-muted">{% trans 'New episodes and premieres for titles in your library.' %}</p>
+    <nav class="mt-up-toggle" aria-label="{% trans 'View' %}">
+      <a href="{% url 'upcoming' %}"{% if view == 'calendar' %} aria-current="page"{% endif %}>{% trans 'Calendar' %}</a>
+      <a href="{% url 'upcoming' %}?view=list"{% if view == 'list' %} aria-current="page"{% endif %}>{% trans 'List' %}</a>
+    </nav>
   </div>
-  {% if groups %}
+  <p id="up-live" class="mt-sr-only" role="status"></p>
+  {% if view == 'calendar' %}
+    {% include 'web/_upcoming_calendar.html' %}
+  {% elif groups %}
     {% for group in groups %}{% include 'web/_upcoming_group.html' %}{% endfor %}
   {% else %}
     {% trans 'Nothing coming up' as empty_heading %}

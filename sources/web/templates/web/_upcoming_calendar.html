@@ -1,0 +1,41 @@
+{% comment %}
+The month calendar (web.views.upcoming). One markup for both layouts: a list of days
+that CSS draws as a 7-column grid on a desktop and as an agenda on a phone. The month
+links are plain links; HTMX swaps this region and pushes the address. A day holds
+its full date for screen readers (the weekday header is only decoration).
+Context: month (web.views.upcoming.Month), weekdays, undated (list of UpcomingItem).
+{% endcomment %}{% load i18n web_extras %}
+<section id="up-calendar" class="mt-cal" aria-labelledby="up-month">
+  {% url 'upcoming' as here %}
+  <div class="mt-cal-nav">
+    {% if month.previous %}{% blocktrans trimmed asvar previous_label with month=month.previous|date:'F Y' %}Previous month: {{ month }}{% endblocktrans %}
+    <a class="mt-cal-btn mt-cal-prev mt-touch" href="{{ here }}?month={{ month.previous|date:'Y-m' }}" hx-get="{{ here }}?month={{ month.previous|date:'Y-m' }}" hx-target="#up-calendar" hx-swap="outerHTML" hx-push-url="true" aria-label="{{ previous_label }}" title="{{ previous_label }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></a>{% endif %}
+    <h2 id="up-month" class="mt-cal-title">{{ month.first|date:'F Y' }}</h2>
+    {% if month.next %}{% blocktrans trimmed asvar next_label with month=month.next|date:'F Y' %}Next month: {{ month }}{% endblocktrans %}
+    <a class="mt-cal-btn mt-cal-next mt-touch" href="{{ here }}?month={{ month.next|date:'Y-m' }}" hx-get="{{ here }}?month={{ month.next|date:'Y-m' }}" hx-target="#up-calendar" hx-swap="outerHTML" hx-push-url="true" aria-label="{{ next_label }}" title="{{ next_label }}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></a>{% endif %}
+    <a class="mt-cal-btn mt-cal-today mt-touch" href="{{ here }}" hx-get="{{ here }}" hx-target="#up-calendar" hx-swap="outerHTML" hx-push-url="true">{% trans 'Today' %}</a>
+  </div>
+  <div class="mt-cal-dow" aria-hidden="true">{% for name in weekdays %}<span>{{ name }}</span>{% endfor %}</div>
+  <ol class="mt-cal-grid">
+    {% for day in month.days %}
+    <li class="mt-cal-day{% if not day.in_month %} is-out{% endif %}{% if day.is_past %} is-past{% endif %}{% if day.is_today %} is-today{% endif %}{% if not day.items %} is-empty{% endif %}">
+      <time datetime="{{ day.date|date:'Y-m-d' }}"><span class="mt-cal-dnum" aria-hidden="true">{{ day.date.day }}</span><span class="mt-cal-dfull">{{ day.date|short_date:'weekday' }}</span></time>
+      {% if day.items %}
+      <ul class="mt-cal-list">
+        {% for item in day.items %}<li class="mt-cal-ev{% if forloop.counter > 3 %} mt-cal-extra{% endif %}">{% include 'web/_upcoming_cal_event.html' %}</li>{% endfor %}
+      </ul>
+      {% if day.items|length > 3 %}{% blocktrans trimmed asvar more_text with count=day.items|length|add:'-3' %}+{{ count }} more{% endblocktrans %}
+      <button type="button" class="mt-cal-more">{{ more_text }}</button>{% endif %}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% if undated %}
+  <section class="mt-cal-tba" aria-labelledby="up-tba">
+    <h2 id="up-tba" class="mt-up-heading">{% trans 'Date not announced' %}<span class="mt-up-sub">{% trans 'No date yet' %}</span></h2>
+    <ul class="mt-cal-tba-list">
+      {% for item in undated %}<li class="mt-cal-ev">{% include 'web/_upcoming_cal_event.html' %}</li>{% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+</section>

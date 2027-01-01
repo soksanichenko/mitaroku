@@ -1,0 +1,5 @@
+{% comment %}
+The answer to a month change: the calendar region, and the new month announced in the
+page's live region (out of band). Context: as _upcoming_calendar.html.
+{% endcomment %}{% include 'web/_upcoming_calendar.html' %}
+<p id="up-live" hx-swap-oob="innerHTML">{{ month.first|date:'F Y' }}</p>

@@ -9,8 +9,9 @@ from catalog.translations import FALLBACK_LANGUAGE, localized_title
 from django.db.models import Prefetch, prefetch_related_objects
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
-from django.utils import timezone
+from django.utils import dateformat, timezone
 from django.utils.translation import gettext_lazy as _
+from django.views.decorators.vary import vary_on_headers
 from tracking import queries
 
 # Days from today up to which a date belongs to "This week".
@@ -217,14 +218,59 @@ def build_month(user, first: date, today: date) -> Month:
     return Month(first, days, _shift(first, -1), _shift(first, 1))
 
 
+def _weekdays() -> list[str]:
+    """Return the abbreviated weekday names, Monday first, in the active language."""
+    monday = date(2024, 1, 1)
+    return [dateformat.format(monday + timedelta(days=n), 'D') for n in range(7)]
+
+
+def _is_fragment_request(request: HttpRequest) -> bool:
+    """Tell whether only the calendar region is wanted.
+
+    HTMX restoring a page from history asks with ``HX-Request`` too but needs the
+    whole page.
+    """
+    return request.headers.get('HX-Request') == 'true' and not request.headers.get(
+        'HX-History-Restore-Request'
+    )
+
+
+@vary_on_headers('HX-Request', 'HX-History-Restore-Request')
 def upcoming(request: HttpRequest) -> HttpResponse:
-    """Render the releases to come, grouped by how far away they are."""
+    """Render the releases of the Watching titles.
+
+    ``view=calendar`` (the default) shows a month (``month=YYYY-MM``) as a
+    calendar; ``view=list`` shows the next release of each title grouped by how far
+    away it is. HTMX asks for the calendar region alone when it changes the month.
+
+    Args:
+        request: The request, with optional ``view`` and ``month`` parameters.
+
+    Returns:
+        The page, or the calendar region for a month change.
+    """
     today = timezone.localdate()
     items = queries.upcoming(request.user, today=today)
     # The names are looked up by the template tags.
-    _load_names(items, request.user.profile.metadata_language)
-    return render(
-        request,
-        'web/upcoming.html',
-        {'groups': _groups(items, today), 'today': today},
+    language = request.user.profile.metadata_language
+    _load_names(items, language)
+    groups = _groups(items, today)
+    if request.GET.get('view') == 'list':
+        return render(
+            request,
+            'web/upcoming.html',
+            {'view': 'list', 'groups': groups, 'today': today},
+        )
+    month = build_month(
+        request.user, parse_month(request.GET.get('month', ''), today), today
     )
+    context = {
+        'view': 'calendar',
+        'month': month,
+        'weekdays': _weekdays(),
+        'undated': next((g.items for g in groups if g.key == 'tba'), []),
+        'today': today,
+    }
+    if _is_fragment_request(request):
+        return render(request, 'web/_upcoming_calendar_answer.html', context)
+    return render(request, 'web/upcoming.html', context)

@@ -166,6 +166,6 @@ def test_upcoming_dates_use_the_helper_with_a_weekday(
     title, eps, _ = make_show('Far', dated=(-5, 400), extra=False)
     LibraryEntry.objects.create(user=alice, title=title, status='watching')
     watch(alice, eps[0])
-    html = client.get('/upcoming/', **portal_headers).content.decode()
+    html = client.get('/upcoming/?view=list', **portal_headers).content.decode()
     assert f'{short_date(eps[1].air_date, "weekday")}' in html
     assert re.search(r'(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \w{3} \d+, 2027', html)

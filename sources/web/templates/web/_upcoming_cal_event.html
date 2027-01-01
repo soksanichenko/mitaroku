@@ -1,0 +1,10 @@
+{% comment %}
+One release in the calendar: a link to the title page with the poster thumb, the name
+and "S1E4" or "Movie premiere". Context: item (tracking.queries.UpcomingItem).
+{% endcomment %}{% load i18n web_extras %}<a class="mt-cal-link" href="{% url 'title' item.title.pk %}">
+  <span class="mt-cal-thumb">{% include 'web/components/_poster.html' with title=item.title variant='thumb' %}</span>
+  <span class="mt-cal-text">
+    <span class="mt-cal-name">{% title_name item.title %}</span>
+    <span class="mt-cal-code">{% if item.episode %}{{ item.episode|episode_code:item.title.kind }}{% else %}{% trans 'Movie premiere' %}{% endif %}</span>
+  </span>
+</a>
