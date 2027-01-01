@@ -16,7 +16,7 @@ loading state of their own. The Data section is a list of links to the import an
     <h2 id="set-account" class="mt-set-title">{% trans 'Account' %}</h2>
     <div class="mt-set-body">
       <div class="mt-set-who">
-        <span class="mt-set-avatar" aria-hidden="true">{{ user|initials }}</span>
+        {% include 'web/components/_avatar.html' with size='lg' %}
         <strong class="mt-set-name">{{ user.get_full_name|default:user.get_username }}</strong>
       </div>
       <dl class="mt-set-facts">

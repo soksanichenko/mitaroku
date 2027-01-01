@@ -2547,16 +2547,11 @@ a:hover {
   min-width: 0;
 }
 
-.mt-set-avatar {
+.mt-avatar--lg {
   flex: none;
   width: 56px;
   height: 56px;
-  display: grid;
-  place-items: center;
-  background: var(--color-text);
-  color: var(--color-bg);
   font-size: 18px;
-  font-weight: 800;
 }
 
 .mt-set-name {

@@ -495,3 +495,43 @@ def test_the_browser_hint_markup_is_present_only_for_the_default_zone(
     html = page(client, portal_headers)
     assert 'Detected from your browser' not in html
     assert 'resolvedOptions' not in html
+
+
+def account_avatar(html: str) -> str:
+    """Return the avatar element inside the Account section of the settings."""
+    section = html.split('id="set-account"')[1].split('</section>')[0]
+    return section.split('<div class="mt-set-who">')[1].split('</span>')[0]
+
+
+def test_the_account_section_shows_the_avatar_image(client, portal_headers, alice):
+    avatar = account_avatar(page(client, portal_headers))
+    assert 'src="https://cdn.example.com/a.png"' in avatar
+    assert 'alt=""' in avatar
+    assert 'referrerpolicy="no-referrer"' in avatar
+    assert 'mt-set-avatar' not in avatar
+
+
+def test_the_account_avatar_falls_back_to_the_initials(client, portal_headers, alice):
+    portal_headers['HTTP_X_DISCORD_AVATAR_URL'] = ''
+    portal_headers['HTTP_X_DISCORD_DISPLAY_NAME'] = 'Kira%20Stone'
+    avatar = account_avatar(page(client, portal_headers))
+    assert '<img' not in avatar
+    assert 'KS' in avatar
+
+
+def test_the_account_avatar_drops_a_failed_image_without_alpine(
+    client, portal_headers, alice
+):
+    avatar = account_avatar(page(client, portal_headers))
+    # A native handler: the error can fire before Alpine (deferred) has started.
+    assert 'onerror="this.remove()"' in avatar
+    assert '@error' not in avatar
+
+
+def test_the_header_and_the_account_section_share_the_avatar_markup(
+    client, portal_headers, alice
+):
+    html = page(client, portal_headers)
+    header = html.split('class="mt-avatar"')[1].split('</span>')[0]
+    account = account_avatar(html).split('>', 1)[1]
+    assert account == header.split('>', 1)[1]
