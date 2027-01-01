@@ -201,6 +201,16 @@ def test_watching_resumes_a_planned_title_and_updates_the_panel(
     assert_unique_ids(html)
 
 
+def test_watching_a_dropped_title_leaves_it_dropped(
+    client, portal_headers, alice, synced_show
+):
+    track(alice, synced_show, status='dropped')
+    response = watch_episode(client, portal_headers, first_episode(synced_show))
+    assert response.status_code == 200
+    assert LibraryEntry.objects.for_user(alice).get().status == 'dropped'
+    assert WatchEvent.objects.for_user(alice).count() == 1
+
+
 def test_watching_an_untracked_title_creates_the_entry_and_the_panel(
     client, portal_headers, alice, synced_show
 ):
