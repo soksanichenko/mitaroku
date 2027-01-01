@@ -4,6 +4,7 @@ import logging
 from dataclasses import dataclass
 
 from accounts.models import Profile
+from catalog.tasks import enqueue_fill_language
 from django import forms
 from django.conf import settings
 from django.http import (
@@ -152,6 +153,12 @@ def settings_page(request: HttpRequest) -> HttpResponse:
     form = LanguageForm(request.POST or None, instance=profile)
     if request.method == 'POST' and form.is_valid():
         form.save()
+        if 'metadata_language' in form.changed_data:
+            # The lists show a title in the new language only once it is fetched.
+            try:
+                enqueue_fill_language(request.user)
+            except Exception:
+                logger.exception('Queueing the language fill failed')
         request.session[SAVED_FLAG] = True
         response = HttpResponseRedirect(reverse('settings'))
         # Same cookie as the header switch, so the login page speaks the language too.

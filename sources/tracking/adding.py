@@ -50,6 +50,11 @@ def _add_to_library(user: User, title: Title, status: str) -> LibraryEntry:
         )
         if created:
             entry = services.set_status(user, title, status)
+    if created:
+        # Imported here: catalog.tasks imports this module.
+        from catalog.tasks import enqueue_language_once
+
+        enqueue_language_once(title, user.profile.metadata_language)
     return entry
 
 
