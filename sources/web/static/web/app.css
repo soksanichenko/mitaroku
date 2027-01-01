@@ -447,7 +447,7 @@ a:hover {
   background: var(--color-accent-900);
 }
 
-/* Poster: a tinted placeholder under the image; grayscale until hovered or focused. */
+/* Poster: a tinted placeholder under the image. */
 .mt-poster {
   position: relative;
   display: block;
@@ -466,8 +466,6 @@ a:hover {
   inset: 0;
   width: 100%;
   height: 100%;
-  filter: grayscale(1) contrast(1.08);
-  transition: filter 0.2s;
 }
 
 .mt-poster-ph {
@@ -485,27 +483,6 @@ a:hover {
 
 .mt-poster-img {
   object-fit: cover;
-}
-
-a:hover .mt-poster-ph,
-a:hover .mt-poster-img,
-a:focus-visible .mt-poster-ph,
-a:focus-visible .mt-poster-img,
-.mt-cw-card:hover .mt-poster-ph,
-.mt-cw-card:hover .mt-poster-img,
-.mt-result:hover .mt-poster-ph,
-.mt-result:hover .mt-poster-img,
-.mt-lrow:hover .mt-poster-ph,
-.mt-lrow:hover .mt-poster-img {
-  filter: none;
-}
-
-/* There is no hover on a touch screen: the posters are in colour. */
-@media (hover: none) {
-  .mt-poster-ph,
-  .mt-poster-img {
-    filter: none;
-  }
 }
 
 .mt-poster-badge {
@@ -1098,11 +1075,6 @@ a:focus-visible .mt-poster-img,
 
 .mt-poster--hero {
   width: 100%;
-}
-
-.mt-poster--hero .mt-poster-ph,
-.mt-poster--hero .mt-poster-img {
-  filter: none;
 }
 
 .mt-th-title {
