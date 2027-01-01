@@ -51,6 +51,11 @@ REFRESH_CLAIM_TTL = 60
 # Opening a title nobody has added yet is claimed this long: a job that dies
 # lets the opening page report a failure instead of waiting for ever.
 OPEN_CLAIM_TTL = 600
+# The fill job looks at this many of a user's titles at a time; the next batch is
+# queued behind their language jobs, so other jobs are not starved.
+LANGUAGE_BATCH = 20
+# Saving the language twice, or finishing two imports, queues one fill per window.
+FILL_CLAIM_TTL = 300
 
 
 @db_task(retries=3, retry_delay=300)
@@ -241,6 +246,65 @@ def enqueue_language_once(title: Title, language: str) -> bool:
         LANGUAGE_CLAIM_TTL,
         title,
         lambda: ensure_language_task(title.pk, language),
+    )
+
+
+@db_task()
+def fill_language_task(user_id: int, language: str, after_id: int = 0) -> int:
+    """Queue the translation jobs of a user's titles that lack ``language``.
+
+    One batch of ``LANGUAGE_BATCH`` titles, in id order from ``after_id``; the next
+    batch is queued behind their jobs, so the provider limits and the other jobs
+    are respected. The hourly claim of ``enqueue_language_once`` stops a title
+    that TMDB has no translation for from being asked for again and again.
+
+    Args:
+        user_id: Primary key of the user.
+        language: The metadata language to fill; English is always stored.
+        after_id: Only titles with a greater primary key are looked at.
+
+    Returns:
+        The number of titles looked at; 0 when the language is English or is no
+        longer the user's.
+    """
+    if language == FALLBACK_LANGUAGE:
+        return 0
+    profile = Profile.objects.filter(user_id=user_id).first()
+    if profile is None or profile.metadata_language != language:
+        return 0
+    titles = list(
+        Title.objects.filter(
+            pk__in=LibraryEntry.objects.filter(user_id=user_id).values('title_id'),
+            pk__gt=after_id,
+        )
+        .exclude(translations__language=language)
+        .order_by('pk')[:LANGUAGE_BATCH]
+    )
+    for title in titles:
+        enqueue_language_once(title, language)
+    if len(titles) == LANGUAGE_BATCH:
+        fill_language_task(user_id, language, titles[-1].pk)
+    return len(titles)
+
+
+def enqueue_fill_language(user) -> bool:
+    """Queue the fill of the user's library in their metadata language.
+
+    Args:
+        user: The owner of the library.
+
+    Returns:
+        True when a fill was queued; False for English, inside the window, or
+        when Redis is down.
+    """
+    language = user.profile.metadata_language
+    if language == FALLBACK_LANGUAGE:
+        return False
+    return queue_once(
+        f'fill-language:{user.pk}:{language}',
+        FILL_CLAIM_TTL,
+        None,
+        lambda: fill_language_task(user.pk, language),
     )
 
 

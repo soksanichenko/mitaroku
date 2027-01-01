@@ -134,6 +134,9 @@ you can check off). Settings has the interface and metadata languages.
 - The worker syncs titles that are in someone's library (watching and planned first) and
   titles never synced; a title nobody tracks is refreshed when someone opens its page.
   Translations are fetched lazily in the user's metadata language and cleaned up weekly.
+  Switching the metadata language, adding a title and finishing an import queue the
+  fetch for the user's library in the background, a batch at a time, so the lists show
+  the new language without opening every title.
 - Posters are loaded from the provider's CDN by the browser.
 
 ## Notifications

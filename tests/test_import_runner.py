@@ -919,3 +919,36 @@ def test_a_rerun_after_a_worker_died_mid_write_gives_the_clean_result(
     assert (rerun.counts['entries_added'], rerun.counts['entries_kept']) == (1, 2)
     assert rerun.counts['viewings_existing'] == written
     assert rerun.counts['viewings_added'] == clean.counts['viewings_added'] - written
+
+
+def test_a_finished_import_queues_the_language_fill(
+    alice, fake_clients, file_bytes, capture_on_commit, monkeypatch
+):
+    monkeypatch.setattr('imports.runner.run_import_task', lambda job_id: None)
+    with capture_on_commit():
+        job = start_import(alice, file_bytes, overwrite=False)
+    filled = []
+    monkeypatch.setattr('imports.tasks.enqueue_fill_language', filled.append)
+    assert run_import_task.call_local(job.pk) == 'done'
+    assert filled == [alice]
+
+
+def test_a_stopped_import_queues_it_too_and_a_failed_one_does_not(
+    alice, synced_movie, failing_clients, monkeypatch
+):
+    filled = []
+    monkeypatch.setattr('imports.tasks.enqueue_fill_language', filled.append)
+    monkeypatch.setattr(limits, 'MAX_CONSECUTIVE_FAILURES', 1)
+    data = csv_bytes(row(media_id='604', media_type='movie', title='Movie'))
+    job = ImportJob.objects.create(user=alice, payload=data, total=1)
+    assert run_import_task.call_local(job.pk) == 'stopped'
+    assert filled == [alice]
+
+    def boom(rows):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr('imports.runner.build_entries', boom)
+    crashed = ImportJob.objects.create(user=alice, payload=data, total=1)
+    with pytest.raises(RuntimeError):
+        run_import_task.call_local(crashed.pk)
+    assert filled == [alice]

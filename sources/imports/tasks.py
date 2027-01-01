@@ -8,6 +8,7 @@ import logging
 from datetime import datetime
 
 from accounts.models import User
+from catalog.tasks import enqueue_fill_language
 from django.utils import timezone
 from huey import crontab
 from huey.contrib.djhuey import db_periodic_task, db_task
@@ -81,6 +82,9 @@ def run_import_task(job_id: int) -> str:
         .first()
     )
     if state != ImportJob.State.RUNNING:
+        if state in (ImportJob.State.DONE, ImportJob.State.STOPPED):
+            # The imported titles have English texts only; fetch the user's language.
+            enqueue_fill_language(user)
         return state or 'skipped'
     try:
         run_import_task(job_id)
