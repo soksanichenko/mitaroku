@@ -2,17 +2,36 @@
 {% block title %}{% trans 'Upcoming' %}{% endblock %}
 {% block content %}
 {% comment %}
-The releases to come, grouped by distance from today (web.views.upcoming). The page
-is a plain, fully rendered GET: there is no request after the load, so it has no
-loading or error state of its own; a failed load is the browser's error page, and
-the shared state components cover what is left (the empty state below).
+The releases of the titles being watched (web.views.upcoming): a month calendar, or
+the list of the next release of each title grouped by distance from today
+(``?view=list``). The page is a plain, fully rendered GET, so a failed load is the
+browser's error page. A change of month is an HTMX swap of the calendar region alone:
+the Alpine scope only tells a failed swap from a good one and shows the error block
+(its "Try again" reloads the page). The empty state below is the list's.
 {% endcomment %}
-<div class="mt-upcoming">
+<div class="mt-upcoming" x-data="{ failed: false }"
+     @htmx:response-error="failed = true"
+     @htmx:send-error="failed = true"
+     @htmx:timeout="failed = true"
+     @htmx:after-swap="failed = false">
   <div class="mt-up-head">
     <h1 class="mt-page-title">{% trans 'Upcoming' %}</h1>
     <p class="mt-muted">{% trans 'New episodes and premieres for titles in your library.' %}</p>
+    <nav class="mt-up-toggle" aria-label="{% trans 'View' %}">
+      <a href="{% url 'upcoming' %}"{% if view == 'calendar' %} aria-current="page"{% endif %}>{% trans 'Calendar' %}</a>
+      <a href="{% url 'upcoming' %}?view=list"{% if view == 'list' %} aria-current="page"{% endif %}>{% trans 'List' %}</a>
+    </nav>
   </div>
-  {% if groups %}
+  <p id="up-live" class="mt-sr-only" role="status"></p>
+  {% if view == 'calendar' %}
+  <div id="up-error" x-show="failed" x-cloak>
+    {% trans 'Couldn’t load the calendar' as error_heading %}
+    {% include 'web/components/_state_error.html' with heading=error_heading retry_click="window.location.reload()" %}
+  </div>
+  {% endif %}
+  {% if view == 'calendar' %}
+    {% include 'web/_upcoming_calendar.html' %}
+  {% elif groups %}
     {% for group in groups %}{% include 'web/_upcoming_group.html' %}{% endfor %}
   {% else %}
     {% trans 'Nothing coming up' as empty_heading %}

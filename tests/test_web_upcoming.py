@@ -17,8 +17,8 @@ NAME = re.compile(r'class="mt-up-name"[^>]*>([^<]*)<')
 
 
 def upcoming(client, headers) -> str:
-    """Return the HTML of ``/upcoming/``."""
-    response = client.get('/upcoming/', **headers)
+    """Return the HTML of ``/upcoming/?view=list``."""
+    response = client.get('/upcoming/?view=list', **headers)
     assert response.status_code == 200
     return response.content.decode()
 
@@ -42,7 +42,7 @@ def show_airing(name: str, offset: int | None, **fields):
 def test_upcoming_without_dates(client, portal_headers, alice, today):
     title, _ = show_airing('Undated', None)
     track(alice, title)
-    response = client.get('/upcoming/', **portal_headers)
+    response = client.get('/upcoming/?view=list', **portal_headers)
     html = response.content.decode()
     assert response.status_code == 200
     assert 'Date not announced' in html
@@ -215,7 +215,9 @@ def test_the_query_count_does_not_grow_with_the_titles(
 ):
     def count() -> int:
         with CaptureQueriesContext(connection) as queries:
-            assert client.get('/upcoming/', **portal_headers).status_code == 200
+            assert (
+                client.get('/upcoming/?view=list', **portal_headers).status_code == 200
+            )
         return len(queries)
 
     empty = count()

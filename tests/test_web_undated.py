@@ -254,7 +254,7 @@ def test_the_upcoming_page_uses_the_same_codes(client, portal_headers, alice, to
     track(alice, title)
     episodes = Episode.objects.filter(season__title=title, season__is_extra=False)
     watch(alice, *episodes.exclude(air_date__gt=TODAY))
-    html = client.get('/upcoming/', **portal_headers).content.decode()
+    html = client.get('/upcoming/?view=list', **portal_headers).content.decode()
     assert 'S2E2 · Episode 2' in html
     assert 'S3E' not in html
 

@@ -1561,3 +1561,38 @@ msgstr "Просмотры серий, которые ещё не вышли, н
 
 #~ msgid "Notifications arrive at 09:00 in your time zone."
 #~ msgstr "Уведомления приходят в 09:00 по вашему часовому поясу."
+
+msgid "Calendar"
+msgstr "Календарь"
+
+msgid "List"
+msgstr "Список"
+
+#, python-format
+msgid "Previous month: %(month)s"
+msgstr "Предыдущий месяц: %(month)s"
+
+#, python-format
+msgid "Next month: %(month)s"
+msgstr "Следующий месяц: %(month)s"
+
+#, python-format
+msgid "+%(count)s more"
+msgstr "ещё %(count)s"
+
+#, python-format
+msgid "%(counter)s more release on %(date)s"
+msgid_plural "%(counter)s more releases on %(date)s"
+msgstr[0] "ещё %(counter)s релиз, %(date)s"
+msgstr[1] "ещё %(counter)s релиза, %(date)s"
+msgstr[2] "ещё %(counter)s релизов, %(date)s"
+
+msgid "Show less"
+msgstr "Свернуть"
+
+msgid "No releases this month"
+msgstr "В этом месяце релизов нет"
+
+msgid "Couldn’t load the calendar"
+msgstr "Не удалось загрузить календарь"
+
