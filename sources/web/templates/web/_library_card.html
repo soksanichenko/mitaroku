@@ -1,7 +1,9 @@
 {% comment %}
 A title in the grid: poster, name, progress and what comes next, status picker.
 The picker posts to the title page's status action with ui=library (hx-vals,
-inherited from the article), gets an empty 204 and swaps nothing; the page refreshes itself when the post is done.
+inherited from the article) and swaps the whole cell with the answer: the same card
+with the new status, or nothing when the title no longer belongs to the list. The
+answer also updates the counts, and the strip when it is affected, out of band.
 Context: item (web.views.library.Item), remove_text.
 {% endcomment %}{% load i18n web_extras %}{% with entry=item.row.entry title=item.row.entry.title %}
 <article class="mt-lcard" hx-vals='{"ui": "library"}'>
@@ -21,6 +23,8 @@ Context: item (web.views.library.Item), remove_text.
   {% endif %}
   <span class="mt-lcard-next">{% include 'web/_library_next.html' %}</span>
   {% url 'title_status' title.pk as status_url %}
-  {% include 'web/components/_status_picker.html' with title=title entry=entry action=status_url swap='none' align='right' confirm_remove=remove_text %}
+  {% with pk_text=title.pk|stringformat:'s' %}{% with button_id='status-btn-'|add:pk_text %}
+  {% include 'web/components/_status_picker.html' with title=title entry=entry action=status_url target='closest .mt-lcard-cell' swap='outerHTML' trigger_id=button_id align='right' confirm_remove=remove_text %}
+  {% endwith %}{% endwith %}
 </article>
 {% endwith %}

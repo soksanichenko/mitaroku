@@ -4,15 +4,21 @@
 {% comment %}
 The library. The Alpine scope only tells a failed request from a good one: a failed
 GET (the filters, "Show more", the strip's refresh) shows the error block; a finished
-POST (a status change, "mark next as watched") announces `library-changed`, which
-makes the strip and the results fetch themselves again (the results with all the
-pages loaded so far).
+POST that is not a status picker ("mark next as watched") announces `library-changed`,
+which makes the strip and the results fetch themselves again (the results with all
+the pages loaded so far). A status picker does not: its answer swaps the one card or
+row and updates the counts (see `status_answer`), and asks for the full refresh itself
+(`HX-Trigger: library-changed`) only when a removal would shift the pages. The swap
+replaces the picker, so the page gives the focus back to its button afterwards.
 {% endcomment %}
-<div id="library" class="mt-library" x-data="{ failed: false }"
+<div id="library" class="mt-library" x-data="{ failed: false, focusId: '' }"
      @htmx:response-error="if ($event.detail.requestConfig.verb === 'get') failed = true"
      @htmx:send-error="if ($event.detail.requestConfig.verb === 'get') failed = true"
      @htmx:after-swap="failed = false"
-     @htmx:after-request="if ($event.detail.requestConfig.verb === 'post') $dispatch('library-changed')">
+     @htmx:before-request="focusId = $event.detail.elt.closest('.mt-picker')?.querySelector('[aria-haspopup]')?.id || ''"
+     @htmx:after-settle="if (focusId) { document.getElementById(focusId)?.focus(); focusId = '' }"
+     @htmx:after-request="if ($event.detail.requestConfig.verb === 'post' && !$event.detail.requestConfig.elt.closest('.mt-picker')) $dispatch('library-changed')">
+  <p id="library-live" class="mt-sr-only" role="status"></p>
   <div class="mt-lib-head">
     <h1 class="mt-page-title">{% trans 'Library' %}</h1>
     <span id="library-total" class="mt-lib-total">{% if total %}{% blocktrans trimmed count count=total %}{{ count }} title{% plural %}{{ count }} titles{% endblocktrans %}{% endif %}</span>

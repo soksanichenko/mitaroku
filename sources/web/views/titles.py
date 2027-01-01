@@ -23,6 +23,7 @@ from tracking.adding import EXTERNAL_ID, PROVIDER_KIND
 from tracking.models import LibraryEntry
 from web.templatetags.web_extras import episode_code
 from web.views.browse import browse_heading, browse_url
+from web.views.library import status_answer
 
 # A title that has not synced this long after it was created gets a retry button.
 SYNC_TIMEOUT = timedelta(minutes=15)
@@ -624,8 +625,9 @@ def title_status(request: HttpRequest, pk: int) -> HttpResponse:
     a viewing, so the response carries the episode list or the movie block too
     (an out-of-band swap).
 
-    From the library page (``ui=library``) the status is set and the answer is
-    an empty 204: none of the elements above exist there.
+    From the library page (``ui=library``) the status is set and the answer is the
+    one card or row of the list, with the counts (see ``library.status_answer``):
+    none of the elements above exist there.
 
     Args:
         request: The request with ``status`` and, from the library, ``ui``.
@@ -642,11 +644,17 @@ def title_status(request: HttpRequest, pk: int) -> HttpResponse:
         return HttpResponseBadRequest('Unknown status')
     if status == LibraryEntry.Status.COMPLETED and title.kind != Title.Kind.MOVIE:
         return HttpResponseBadRequest('Completed is automatic for a series')
+    before = (
+        LibraryEntry.objects.for_user(request.user)
+        .filter(title=title)
+        .values_list('status', flat=True)
+        .first()
+    )
     entry = services.set_status(
         request.user, title, None if status == REMOVE else status
     )
     if from_library(request):
-        return HttpResponse(status=204)
+        return status_answer(request, title, before)
     context = page_context(request, title, enrich=False)
     context.update(
         entry=entry,

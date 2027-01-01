@@ -7,8 +7,10 @@ import pytest
 from catalog.models import Episode, EpisodeTranslation, Season, Title, TitleTranslation
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from django.utils import translation
 from tracking.models import LibraryEntry, WatchEvent
 from tracking_helpers import TODAY, first_episode, make_movie, make_show, watch
+from web.views.library import _status_summary
 
 pytestmark = pytest.mark.django_db
 
@@ -689,7 +691,8 @@ def test_the_grid_card_shows_progress_and_the_next_episode(
     assert f'href="/titles/{title.pk}/"' in card
     assert 'Watching' in card
     assert f'hx-post="/titles/{title.pk}/status/"' in card
-    assert 'hx-swap="none"' in card
+    assert 'hx-target="closest .mt-lcard-cell"' in card
+    assert 'hx-swap="outerHTML"' in card
     assert 'Your watched episodes are kept' in card
 
 
@@ -877,8 +880,10 @@ def test_status_from_the_library_sends_no_title_page_parts(
     assert 'id="library-panel"' in html
     assert 'id="episodes"' in html
     response = post(client, portal_headers, path, status='dropped', ui='library')
-    assert response.status_code == 204
-    assert not response.content
+    assert response.status_code == 200
+    body = response.content.decode()
+    for element in IDS_OF_THE_TITLE_PAGE:
+        assert f'id="{element}"' not in body
     assert LibraryEntry.objects.for_user(alice).get().status == 'dropped'
 
 
@@ -1118,3 +1123,208 @@ def test_show_more_keeps_every_selected_status(client, portal_headers, alice, to
     href = re.search(r'<a[^>]*href="([^"]*page=2[^"]*)"', html).group(1)
     assert href.count('status=planned') == 1 and href.count('status=watching') == 1
     assert 'status=all' not in href
+
+
+def change(client, headers, title, status, current='/library/', **extra):
+    """POST a status change from the library page that is at ``current``."""
+    return client.post(
+        f'/titles/{title.pk}/status/',
+        {'status': status, 'ui': 'library'},
+        HTTP_HX_REQUEST='true',
+        HTTP_HX_CURRENT_URL=f'https://m.example{current}',
+        **headers,
+        **extra,
+    )
+
+
+def test_a_status_change_swaps_only_the_card(
+    client, portal_headers, alice, synced_show
+):
+    track(alice, synced_show, 'planned')
+    response = change(client, portal_headers, synced_show, 'dropped')
+    html = response.content.decode()
+    assert response.status_code == 200
+    assert 'HX-Trigger' not in response
+    assert re.match(r'\s*<li class="mt-lcard-cell">\s*<article class="mt-lcard"', html)
+    assert 'Dropped' in html.split('</article>')[0]
+    assert 'id="library-results"' not in html and '<html' not in html
+    assert LibraryEntry.objects.for_user(alice).get().status == 'dropped'
+
+
+def test_a_status_change_in_the_list_view_swaps_only_the_row(
+    client, portal_headers, alice, synced_show
+):
+    track(alice, synced_show, 'planned')
+    html = change(
+        client, portal_headers, synced_show, 'dropped', '/library/?view=list'
+    ).content.decode()
+    assert re.match(r'\s*<tr class="mt-lrow">', html)
+    assert '<li class="mt-lcard-cell">' not in html
+
+
+def test_the_counts_the_summary_and_the_total_follow_a_status_change(
+    client, portal_headers, alice, synced_show
+):
+    track(alice, synced_show, 'planned')
+    track(alice, make_title('Other', 'tv'), 'watching')
+    html = change(
+        client,
+        portal_headers,
+        synced_show,
+        'dropped',
+        '/library/?status=planned&status=watching',
+    ).content.decode()
+    assert re.search(r'id="count-status-planned"[^>]*hx-swap-oob="true"[^>]*>0<', html)
+    assert re.search(r'id="count-status-dropped"[^>]*hx-swap-oob="true"[^>]*>1<', html)
+    assert re.search(r'id="count-tab-all"[^>]*hx-swap-oob="true"[^>]*>1<', html)
+    assert re.search(r'id="library-total"[^>]*hx-swap-oob="true"[^>]*>2 titles<', html)
+    assert_unique_ids(html)
+
+
+def test_a_title_that_leaves_the_active_filter_is_removed_from_the_list(
+    client, portal_headers, alice, synced_show
+):
+    track(alice, synced_show, 'planned')
+    response = change(
+        client, portal_headers, synced_show, 'dropped', '/library/?status=planned'
+    )
+    html = response.content.decode()
+    assert '<article' not in html and '<tr class="mt-lrow"' not in html
+    assert re.search(r'id="count-status-planned"[^>]*hx-swap-oob="true"[^>]*>0<', html)
+    assert 'HX-Trigger' not in response  # nothing shifts: there are no more pages
+
+
+def test_a_removed_title_leaves_the_list_and_the_heading_total_drops(
+    client, portal_headers, alice, synced_show
+):
+    track(alice, synced_show, 'planned')
+    track(alice, make_title('Other', 'tv'), 'planned')
+    html = change(client, portal_headers, synced_show, 'remove').content.decode()
+    assert '<article' not in html
+    assert not LibraryEntry.objects.for_user(alice).filter(title=synced_show).exists()
+    assert re.search(r'id="library-total"[^>]*hx-swap-oob="true"[^>]*>1 title<', html)
+
+
+def test_leaving_the_list_with_more_pages_behind_falls_back_to_a_full_refresh(
+    client, portal_headers, alice, today
+):
+    titles = make_listed(65)
+    for title in titles:
+        track(alice, title, 'planned')
+    Title.objects.filter(pk=titles[0].pk).update(synced_at=datetime.now(UTC))
+    response = change(
+        client,
+        portal_headers,
+        titles[0],
+        'dropped',
+        '/library/?status=planned&sort=title',
+    )
+    assert response['HX-Trigger'] == 'library-changed'
+
+
+def test_a_change_that_keeps_the_title_in_the_list_never_falls_back(
+    client, portal_headers, alice, today
+):
+    titles = make_listed(65)
+    for title in titles:
+        track(alice, title, 'planned')
+    Title.objects.filter(pk=titles[0].pk).update(synced_at=datetime.now(UTC))
+    response = change(
+        client, portal_headers, titles[0], 'watching', '/library/?sort=title'
+    )
+    assert 'HX-Trigger' not in response
+    assert '<article' in response.content.decode()
+
+
+@pytest.mark.parametrize(
+    ('before', 'after', 'strip'),
+    [
+        ('planned', 'dropped', False),
+        ('planned', 'watching', True),
+        ('watching', 'dropped', True),
+        ('watching', 'planned', True),
+        ('dropped', 'planned', False),
+    ],
+)
+def test_the_continue_strip_is_refreshed_only_when_it_is_affected(
+    client, portal_headers, alice, synced_show, before, after, strip
+):
+    track(alice, synced_show, before)
+    html = change(client, portal_headers, synced_show, after).content.decode()
+    assert (
+        bool(re.search(r'id="continue-watching"[^>]*hx-swap-oob="true"', html)) is strip
+    )
+    if strip and after == 'watching':
+        assert 'id="cw-heading"' in html
+
+
+def test_the_change_is_announced_in_a_live_region(
+    client, portal_headers, alice, synced_show
+):
+    track(alice, synced_show, 'planned')
+    html = change(client, portal_headers, synced_show, 'dropped').content.decode()
+    live = re.search(r'<[^>]*id="library-live"[^>]*>([^<]*)<', html)
+    assert live and 'hx-swap-oob="innerHTML"' in live.group(0)
+    assert live.group(1) == 'Show: Dropped'
+    removed = change(client, portal_headers, synced_show, 'remove').content.decode()
+    assert re.search(r'id="library-live"[^>]*>Show: removed from the library<', removed)
+    page = library(client, portal_headers)
+    assert re.search(r'<p id="library-live"[^>]*role="status"', page)
+
+
+@pytest.mark.parametrize(
+    'current',
+    [
+        '',
+        'not a url',
+        'https://m.example/titles/1/',
+        'https://m.example/library/?status=nope&tab=x',
+    ],
+)
+def test_an_unusable_page_address_means_default_filters(
+    client, portal_headers, alice, synced_show, current
+):
+    track(alice, synced_show, 'planned')
+    response = client.post(
+        f'/titles/{synced_show.pk}/status/',
+        {'status': 'dropped', 'ui': 'library'},
+        HTTP_HX_CURRENT_URL=current,
+        **portal_headers,
+    )
+    assert response.status_code == 200
+    assert '<article' in response.content.decode()
+
+
+def test_the_pickers_of_the_library_swap_their_card_or_row_and_keep_the_focus(
+    client, portal_headers, alice, synced_show
+):
+    track(alice, synced_show, 'watching')
+    grid = library(client, portal_headers)
+    assert 'hx-target="closest .mt-lcard-cell"' in grid
+    assert 'hx-swap="outerHTML"' in grid
+    assert f'id="status-btn-{synced_show.pk}"' in grid
+    listing = library(client, portal_headers, '?view=list')
+    assert 'hx-target="closest tr"' in listing
+    assert f'id="status-btn-{synced_show.pk}"' in listing
+
+
+def test_only_the_non_picker_posts_announce_a_library_change(
+    client, portal_headers, alice, synced_show
+):
+    track(alice, synced_show, 'watching')
+    html = library(client, portal_headers)
+    root = re.search(r'<div id="library"[^>]*>', html).group()
+    assert "!$event.detail.requestConfig.elt.closest('.mt-picker')" in root
+    assert 'focusId' in root
+
+
+def test_the_status_button_count_and_the_removal_message_are_translated():
+    with translation.override('ru'):
+        assert _status_summary(['watching', 'planned', 'completed']) == '3 статуса'
+        assert _status_summary(['watching', 'planned', 'completed', 'dropped']) == (
+            '4 статуса'
+        )
+        assert (
+            translation.gettext('%(name)s: removed from the library') % {'name': 'X'}
+            == 'X: убрано из библиотеки'
+        )

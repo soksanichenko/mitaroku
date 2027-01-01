@@ -1,0 +1,10 @@
+{% comment %}
+The answer to a status change made in the library: the changed card or row (nothing
+when the title left the list), then, out of band, the counts, the "Continue watching"
+strip when the change affects it, and a message for screen readers.
+Context: item (or None), view, message, strip, cards, oob and the counts (see
+_library_counts.html).
+{% endcomment %}{% if item %}{% include 'web/_library_item.html' %}{% endif %}
+{% include 'web/_library_counts.html' %}
+{% if strip %}{% include 'web/_continue_watching.html' %}{% endif %}
+<p id="library-live" hx-swap-oob="innerHTML">{{ message }}</p>

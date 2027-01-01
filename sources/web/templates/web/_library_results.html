@@ -8,19 +8,15 @@ and the new "Show more" button, which replaces the old one out of band.
 Context: items, total, view, tabs, statuses, status_total, status_summary, more_url,
 pages, append, oob. Both kinds
 of answer set the number of loaded pages (#library-pages) out of band.
-{% endcomment %}{% load i18n %}{% trans 'Remove this title from your library? Your watched episodes are kept.' as remove_text %}
+{% endcomment %}{% load i18n %}
 {% if append %}
-{% for item in items %}{% if view == 'list' %}{% include 'web/_library_row.html' %}{% else %}<li class="mt-lcard-cell">{% include 'web/_library_card.html' %}</li>{% endif %}{% endfor %}
+{% for item in items %}{% include 'web/_library_item.html' %}{% endfor %}
 <template><div id="library-more" class="mt-lib-more" hx-swap-oob="true">{% if more_url %}{% include 'web/_library_more.html' %}{% endif %}</div><input type="hidden" id="library-pages" name="pages" value="{{ pages }}" hx-swap-oob="true"></template>
 {% else %}
 <div id="library-results" class="mt-lib-results">
   {% if oob %}
   <input type="hidden" id="library-pages" name="pages" value="{{ pages }}" hx-swap-oob="true">
-  {% for t in tabs %}<span id="count-tab-{{ t.value }}" class="mt-fc-count" hx-swap-oob="true">{{ t.count }}</span>{% endfor %}
-  <span id="count-status-all" class="mt-fc-count" hx-swap-oob="true">{{ status_total }}</span>
-  {% for s in statuses %}<span id="count-status-{{ s.value }}" class="mt-fc-count" hx-swap-oob="true">{{ s.count }}</span>{% endfor %}
-  <span id="status-summary" hx-swap-oob="true">{{ status_summary }}</span>
-  <span id="library-total" class="mt-lib-total" hx-swap-oob="true">{% if total %}{% blocktrans trimmed count count=total %}{{ count }} title{% plural %}{{ count }} titles{% endblocktrans %}{% endif %}</span>
+  {% include 'web/_library_counts.html' %}
   {% endif %}
   {% if not total %}
   <section class="mt-onb" aria-labelledby="onb-heading">
@@ -51,12 +47,12 @@ of answer set the number of loaded pages (#library-pages) out of band.
       <th scope="col" class="mt-col-status">{% trans 'Status' %}</th>
     </tr></thead>
     <tbody id="library-list">
-      {% for item in items %}{% include 'web/_library_row.html' %}{% endfor %}
+      {% for item in items %}{% include 'web/_library_item.html' %}{% endfor %}
     </tbody>
   </table>
   {% else %}
   <ul id="library-list" class="mt-lgrid">
-    {% for item in items %}<li class="mt-lcard-cell">{% include 'web/_library_card.html' %}</li>{% endfor %}
+    {% for item in items %}{% include 'web/_library_item.html' %}{% endfor %}
   </ul>
   {% endif %}
   {% if total and items %}<div id="library-more" class="mt-lib-more">{% if more_url %}{% include 'web/_library_more.html' %}{% endif %}</div>{% endif %}
