@@ -980,7 +980,7 @@ def test_the_continue_strip_gets_two_rows_only_when_it_has_more_than_three_cards
     assert ('mt-cw-list--rows' in strip) is two_rows
 
 
-def test_the_type_filter_is_a_tab_strip_and_the_status_filter_is_not(
+def test_the_type_filter_is_a_tab_strip_and_the_status_filter_is_a_dropdown(
     client, portal_headers, alice, today
 ):
     track(alice, make_title('Show A'))
@@ -988,7 +988,7 @@ def test_the_type_filter_is_a_tab_strip_and_the_status_filter_is_not(
     rows = re.findall(
         r'<div class="(mt-fc-row[^"]*)" role="radiogroup" aria-label="(\w+)"', html
     )
-    assert rows == [('mt-fc-row mt-fc-row--tabs', 'Type'), ('mt-fc-row', 'Status')]
+    assert rows == [('mt-fc-row mt-fc-row--tabs', 'Type')]
     # The tabs are the same radios of the same form: the URL, the counts and the
     # keyboard keep working.
     assert re.search(r'name="tab" value="tv"[^>]*checked', html)
@@ -1007,3 +1007,114 @@ def test_the_tab_strip_underlines_the_selected_tab_instead_of_filling_it():
     selected = css_block('.mt-fc-row--tabs .mt-fc-input:checked + .mt-fc-face')
     assert 'background: none' in selected or 'background: transparent' in selected
     assert 'border-bottom-color: var(--color-text)' in selected
+
+
+def three_statuses(alice):
+    track(alice, make_title('Show A', 'tv'), 'watching')
+    track(alice, make_title('Show B', 'tv'), 'planned')
+    track(alice, make_title('Anime A', 'anime'), 'dropped')
+    track(alice, make_title('Film A', 'movie'), 'completed')
+
+
+def test_several_statuses_show_the_union(client, portal_headers, alice, today):
+    three_statuses(alice)
+    html = library(client, portal_headers, '?status=watching&status=planned')
+    assert set(names(html)) == {'Show A', 'Show B'}
+    html = library(client, portal_headers, '?status=dropped&status=completed&tab=anime')
+    assert names(html) == ['Anime A']
+
+
+@pytest.mark.parametrize(
+    'query',
+    ['', '?status=all', '?status=nope', '?status=all&status=nope', '?status='],
+)
+def test_no_valid_status_means_every_status(
+    client, portal_headers, alice, today, query
+):
+    three_statuses(alice)
+    assert set(names(library(client, portal_headers, query))) == {
+        'Show A',
+        'Show B',
+        'Anime A',
+        'Film A',
+    }
+
+
+def test_repeated_and_unknown_statuses_are_cleaned(
+    client, portal_headers, alice, today
+):
+    three_statuses(alice)
+    html = library(
+        client, portal_headers, '?status=nope&status=watching&status=watching'
+    )
+    assert names(html) == ['Show A']
+    assert len(re.findall(r'name="status" value="watching"[^>]*checked', html)) == 1
+
+
+def test_the_status_filter_is_a_dropdown_of_checkboxes(
+    client, portal_headers, alice, today
+):
+    three_statuses(alice)
+    html = library(client, portal_headers, '?status=watching&status=planned')
+    assert 'name="status" value="all"' not in html
+    boxes = re.findall(r'<input[^>]*type="checkbox"[^>]*name="status"[^>]*>', html)
+    assert [re.search(r'value="(\w+)"', b).group(1) for b in boxes] == [
+        'watching',
+        'planned',
+        'completed',
+        'dropped',
+    ]
+    checked = {re.search(r'value="(\w+)"', b).group(1) for b in boxes if 'checked' in b}
+    assert checked == {'watching', 'planned'}
+    assert re.search(r'<details[^>]*class="mt-fc-dd"', html)
+    assert 'type="radio" name="status"' not in html
+
+
+@pytest.mark.parametrize(
+    ('query', 'summary'),
+    [
+        ('', 'All statuses'),
+        ('?status=watching', 'Watching'),
+        ('?status=watching&status=planned', 'Watching, Plan to watch'),
+        ('?status=watching&status=planned&status=dropped', '3 statuses'),
+    ],
+)
+def test_the_button_summarises_the_selection(
+    client, portal_headers, alice, today, query, summary
+):
+    three_statuses(alice)
+    html = library(client, portal_headers, query)
+    assert f'id="status-summary">{summary}<' in html
+
+
+def test_an_htmx_answer_refreshes_the_summary_and_the_counts(
+    client, portal_headers, alice, today
+):
+    three_statuses(alice)
+    html = library(client, portal_headers, '?status=watching&status=planned', **HTMX)
+    assert re.search(
+        r'id="status-summary"[^>]*hx-swap-oob="true"[^>]*>Watching, Plan to watch<',
+        html,
+    )
+    assert re.search(r'id="count-status-all"[^>]*hx-swap-oob="true"[^>]*>4<', html)
+    assert re.search(r'id="count-tab-all"[^>]*hx-swap-oob="true"[^>]*>2<', html)
+
+
+def test_the_tab_counts_follow_all_the_selected_statuses(
+    client, portal_headers, alice, today
+):
+    three_statuses(alice)
+    html = library(client, portal_headers, '?status=watching&status=dropped')
+    counts = dict(re.findall(r'id="count-(tab-\w+|status-\w+)"[^>]*>(\d+)<', html))
+    assert (counts['tab-all'], counts['tab-tv'], counts['tab-anime']) == ('2', '1', '1')
+    assert counts['tab-movie'] == '0'
+    assert counts['status-all'] == '4'
+
+
+def test_show_more_keeps_every_selected_status(client, portal_headers, alice, today):
+    for title in make_listed(65):
+        track(alice, title, 'planned')
+    html = library(client, portal_headers, '?sort=title&status=planned&status=watching')
+    href = re.search(r'<a[^>]*href="([^"]*page=2[^"]*)"', html).group(1)
+    assert href.count('status=planned') == 1 and href.count('status=watching') == 1
+    assert 'status=all' not in href

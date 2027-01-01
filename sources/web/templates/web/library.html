@@ -28,11 +28,15 @@ pages loaded so far).
         <label class="mt-fc"><input class="mt-fc-input" type="radio" name="tab" value="{{ t.value }}"{% if t.checked %} checked{% endif %}><span class="mt-fc-face mt-fc-face--tab mt-touch">{{ t.label }} <span id="count-tab-{{ t.value }}" class="mt-fc-count">{{ t.count }}</span></span></label>
         {% endfor %}
       </div>
-      <div class="mt-fc-row" role="radiogroup" aria-label="{% trans 'Status' %}">
-        {% for s in statuses %}
-        <label class="mt-fc"><input class="mt-fc-input" type="radio" name="status" value="{{ s.value }}"{% if s.checked %} checked{% endif %}><span class="mt-fc-face mt-touch">{{ s.label }} <span id="count-status-{{ s.value }}" class="mt-fc-count">{{ s.count }}</span></span></label>
-        {% endfor %}
-      </div>
+      <details class="mt-fc-dd" x-data @keydown.escape="if ($el.open) { $el.open = false; $el.querySelector('summary').focus() }" @click.outside="$el.open = false">
+        <summary class="mt-fc-face mt-fc-dd-btn mt-touch"><span class="mt-sr-only">{% trans 'Status' %}: </span><span id="status-summary">{{ status_summary }}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></summary>
+        <div class="mt-fc-dd-panel" role="group" aria-label="{% trans 'Status' %}">
+          <button type="button" class="mt-fc-dd-all" @click="$root.querySelectorAll('input[name=status]:checked').forEach(box => box.checked = false); $root.querySelector('input[name=status]').dispatchEvent(new Event('change', { bubbles: true }))">{% trans 'All statuses' %} <span id="count-status-all" class="mt-fc-count">{{ status_total }}</span></button>
+          {% for s in statuses %}
+          <label class="mt-fc-dd-opt mt-touch"><input type="checkbox" name="status" value="{{ s.value }}"{% if s.checked %} checked{% endif %}><span>{{ s.label }}</span><span id="count-status-{{ s.value }}" class="mt-fc-count">{{ s.count }}</span></label>
+          {% endfor %}
+        </div>
+      </details>
       <div class="mt-lib-tools">
         <label class="mt-lib-q">
           <span class="mt-sr-only">{% trans 'Search in library' %}</span>
