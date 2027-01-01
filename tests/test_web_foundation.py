@@ -383,12 +383,18 @@ def test_list_title_column_takes_the_width_the_hidden_columns_free():
     assert 'width: 100%' in css_rule('.mt-ltable th:first-child')
 
 
-def test_posters_are_in_colour_where_there_is_no_hover():
+def test_posters_are_always_in_colour():
     css = APP_CSS.read_text()
-    assert re.search(
-        r'@media \(hover: none\)\s*{\s*\.mt-poster-ph,\s*\.mt-poster-img\s*{\s*filter: none;',
-        css,
-    )
+    # No rule puts a filter on a poster or lifts one on hover.
+    assert 'grayscale' not in css
+    for selector in ('.mt-poster-ph', '.mt-poster-img', '.mt-poster--hero'):
+        for match in re.finditer(rf'{re.escape(selector)}[^{{}}]*{{([^}}]*)}}', css):
+            assert 'filter' not in match.group(1), selector
+
+
+def test_the_poster_component_does_not_promise_a_grayscale_poster():
+    template = Path(APP_CSS.parents[2] / 'templates/web/components/_poster.html')
+    assert 'grayscale' not in template.read_text()
 
 
 def test_movie_that_ended_is_released(title):

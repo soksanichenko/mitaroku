@@ -3,8 +3,7 @@ Poster of a title, 2:3. A tinted placeholder lies under the image, so a missing
 or failing poster still shows a stable colour.
 Variables: title (catalog.Title); variant (optional): "card" (default, with the
 rating badge in the corner), "thumb" (small, no badge) or "hero" (fills its
-container, in colour, no badge: the title page shows the rating beside it).
-The poster turns grayscale until its link is hovered or focused: wrap it in an <a>.
+container, no badge: the title page shows the rating beside it).
 {% endcomment %}{% load web_extras %}
 <span class="mt-poster{% if variant == 'thumb' %} mt-poster--thumb{% elif variant == 'hero' %} mt-poster--hero{% endif %}" style="--mt-hue: {{ title.pk|poster_hue }}">
   <span class="mt-poster-ph" aria-hidden="true"></span>
