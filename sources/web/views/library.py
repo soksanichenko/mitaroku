@@ -4,16 +4,16 @@ from collections import Counter
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 from catalog.models import EpisodeTranslation, Title
 from catalog.translations import FALLBACK_LANGUAGE, localized_episode, localized_title
 from django.db.models import Prefetch, prefetch_related_objects
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, QueryDict
 from django.shortcuts import render
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.translation import gettext
+from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.vary import vary_on_headers
 from tracking import queries
@@ -128,7 +128,9 @@ def _status_summary(statuses: list[str]) -> str:
         return gettext('All statuses')
     if len(statuses) <= SUMMARY_NAMES:
         return ', '.join(str(STATUS_LABELS[status]) for status in statuses)
-    return gettext('%(count)s statuses') % {'count': len(statuses)}
+    return ngettext('%(count)s status', '%(count)s statuses', len(statuses)) % {
+        'count': len(statuses)
+    }
 
 
 def _name(row: queries.LibraryRow, language: str) -> str:
@@ -250,6 +252,76 @@ def _continue_cards(user, language: str, today: date) -> list[ContinueCard]:
     ]
 
 
+@dataclass(frozen=True)
+class State:
+    """The library of a user under the current filters.
+
+    Attributes:
+        total: How many titles the library holds, whatever the filters.
+        shown: The titles that match every filter, in the order of the sort.
+        tab_counts: Titles per kind that match the status and the search.
+        status_counts: Titles per status that match the tab and the search.
+        in_tab: How many titles match the tab and the search.
+        in_status: How many titles match the statuses and the search.
+    """
+
+    total: int
+    shown: list[Item]
+    tab_counts: Counter
+    status_counts: Counter
+    in_tab: int
+    in_status: int
+
+
+def _filters(params) -> tuple[str, list[str], str, str, str]:
+    """Return ``(tab, statuses, query, sort, view)`` from query parameters."""
+    tab = _choice(params.get('tab', ''), {str(v) for v, _l in TABS}, ALL)
+    statuses = _statuses(params.getlist('status'))
+    query = params.get('q', '').strip()[:MAX_QUERY].strip()
+    sort = _choice(params.get('sort', ''), {v for v, _l in SORTS}, DEFAULT_SORT)
+    view = _choice(params.get('view', ''), VIEWS, DEFAULT_VIEW)
+    return tab, statuses, query, sort, view
+
+
+def _state(
+    user,
+    language: str,
+    today: date,
+    tab: str,
+    statuses: list[str],
+    query: str,
+    sort: str,
+) -> State:
+    """Build the library of ``user`` under the filters."""
+    total = LibraryEntry.objects.for_user(user).count()
+    rows = queries.library_rows(user, query=query, language=language)
+    items = _items(rows, language, today)
+    # Each filter row counts the titles that match every other filter.
+    in_status = [i for i in items if _in_status(i, statuses)]
+    in_tab = [i for i in items if _in_tab(i, tab)]
+    return State(
+        total=total,
+        shown=_sorted([i for i in in_status if _in_tab(i, tab)], sort),
+        tab_counts=Counter(i.row.entry.title.kind for i in in_status),
+        status_counts=Counter(i.row.entry.status for i in in_tab),
+        in_tab=len(in_tab),
+        in_status=len(in_status),
+    )
+
+
+def _counts_context(state: State, tab: str, statuses: list[str]) -> dict:
+    """Return the context of the counts, the total and the status button text."""
+    tab_counts = Counter(state.tab_counts)
+    tab_counts[ALL] = state.in_status
+    return {
+        'total': state.total,
+        'tabs': _choices(TABS, tab_counts, {tab}),
+        'statuses': _choices(STATUSES, state.status_counts, statuses),
+        'status_total': state.in_tab,
+        'status_summary': _status_summary(statuses),
+    }
+
+
 @vary_on_headers('HX-Request', 'HX-History-Restore-Request')
 def library(request: HttpRequest) -> HttpResponse:
     """Render the library page, or only the part of it that HTMX asks for.
@@ -274,11 +346,7 @@ def library(request: HttpRequest) -> HttpResponse:
         The page or the fragment.
     """
     params = request.GET
-    tab = _choice(params.get('tab', ''), {str(v) for v, _l in TABS}, ALL)
-    statuses = _statuses(params.getlist('status'))
-    query = params.get('q', '').strip()[:MAX_QUERY].strip()
-    sort = _choice(params.get('sort', ''), {v for v, _l in SORTS}, DEFAULT_SORT)
-    view = _choice(params.get('view', ''), VIEWS, DEFAULT_VIEW)
+    tab, statuses, query, sort, view = _filters(params)
     page = _page(params.get('page', ''))
     pages = _page(params.get('pages', ''))
     fragment = _is_fragment_request(request)
@@ -290,16 +358,8 @@ def library(request: HttpRequest) -> HttpResponse:
         context = {'cards': _continue_cards(user, language, today)}
         return render(request, 'web/_continue_watching.html', context)
 
-    total = LibraryEntry.objects.for_user(user).count()
-    rows = queries.library_rows(user, query=query, language=language)
-    items = _items(rows, language, today)
-    # Each chip row counts the titles that match every other filter.
-    in_status = [i for i in items if _in_status(i, statuses)]
-    in_tab = [i for i in items if _in_tab(i, tab)]
-    tab_counts = Counter(i.row.entry.title.kind for i in in_status)
-    tab_counts[ALL] = len(in_status)
-    status_counts = Counter(i.row.entry.status for i in in_tab)
-    shown = _sorted([i for i in in_status if _in_tab(i, tab)], sort)
+    state = _state(user, language, today, tab, statuses, query, sort)
+    shown = state.shown
 
     # A refresh sends ``pages`` (how many pages the user has loaded) and gets all of
     # them again; "Show more" (HTMX, ``page`` above 1) gets only its own page; any
@@ -311,7 +371,6 @@ def library(request: HttpRequest) -> HttpResponse:
     end = (page if append else loaded) * PAGE_SIZE
     start = end - PAGE_SIZE if append else 0
     context = {
-        'total': total,
         'items': shown[start:end],
         'append': append,
         'oob': fragment,
@@ -324,13 +383,79 @@ def library(request: HttpRequest) -> HttpResponse:
         'q': query,
         'sort': sort,
         'view': view,
-        'tabs': _choices(TABS, tab_counts, {tab}),
-        'statuses': _choices(STATUSES, status_counts, statuses),
-        'status_total': len(in_tab),
-        'status_summary': _status_summary(statuses),
         'sorts': SORTS,
+        **_counts_context(state, tab, statuses),
     }
     if fragment:
         return render(request, 'web/_library_results.html', context)
     context['cards'] = _continue_cards(user, language, today)
     return render(request, 'web/library.html', context)
+
+
+def _page_filters(request: HttpRequest) -> tuple[str, list[str], str, str, str]:
+    """Return the filters of the library page that sent a request.
+
+    The browser names that page in ``HX-Current-URL`` and the filter form keeps its
+    address up to date, so the filters need no copy in the request itself. Any
+    other address, or none, means the default filters.
+    """
+    current = urlsplit(request.headers.get('HX-Current-URL', ''))
+    query = current.query if current.path == reverse('library') else ''
+    return _filters(QueryDict(query))
+
+
+def status_answer(
+    request: HttpRequest, title: Title, before: str | None
+) -> HttpResponse:
+    """Answer a status change made from the library page.
+
+    The answer swaps the one card (or row) the change was made in, so the scroll and
+    the focus stay where they were. It is empty when the title no longer matches the
+    filters or was removed, and carries out of band the counts, the heading total, the
+    "Continue watching" strip when the change affects it, and a message for screen
+    readers. When a title leaves a list that has more than a page, the titles behind
+    it would shift, so the page is asked to refresh the whole list instead.
+
+    Args:
+        request: The POST from the library page.
+        title: The title whose status was changed.
+        before: Its status before the change, or None if it was not in the library.
+
+    Returns:
+        The HTML to swap in.
+    """
+    user = request.user
+    language = user.profile.metadata_language
+    today = timezone.localdate()
+    tab, statuses, query, sort, view = _page_filters(request)
+    state = _state(user, language, today, tab, statuses, query, sort)
+    item = next((i for i in state.shown if i.row.entry.title_id == title.pk), None)
+    entry = item.row.entry if item else None
+    if entry is None:
+        entry = LibraryEntry.objects.for_user(user).filter(title=title).first()
+    after = entry.status if entry else None
+    name = item.name if item else localized_title(title, language)[0]
+    name = name or gettext('Untitled')
+    if after is None:
+        message = gettext('%(name)s: removed from the library') % {'name': name}
+    else:
+        message = gettext('%(name)s: %(status)s') % {
+            'name': name,
+            'status': STATUS_LABELS[after],
+        }
+    strip = (before == LibraryEntry.Status.WATCHING) != (
+        after == LibraryEntry.Status.WATCHING
+    )
+    context = {
+        'item': item,
+        'view': view,
+        'message': message,
+        'cards': _continue_cards(user, language, today) if strip else None,
+        'strip': strip,
+        'oob': True,
+        **_counts_context(state, tab, statuses),
+    }
+    response = render(request, 'web/_library_status_answer.html', context)
+    if item is None and len(state.shown) >= PAGE_SIZE:
+        response['HX-Trigger'] = 'library-changed'
+    return response

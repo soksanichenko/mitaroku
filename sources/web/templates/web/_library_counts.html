@@ -1,0 +1,9 @@
+{% comment %}
+The numbers and texts around the library list that a change can alter, as out of band
+swaps: the count on every tab and status, the total in the heading and the text of the
+status button. Context: tabs, statuses, status_total, status_summary, total.
+{% endcomment %}{% load i18n %}{% for t in tabs %}<span id="count-tab-{{ t.value }}" class="mt-fc-count" hx-swap-oob="true">{{ t.count }}</span>{% endfor %}
+<span id="count-status-all" class="mt-fc-count" hx-swap-oob="true">{{ status_total }}</span>
+{% for s in statuses %}<span id="count-status-{{ s.value }}" class="mt-fc-count" hx-swap-oob="true">{{ s.count }}</span>{% endfor %}
+<span id="status-summary" hx-swap-oob="true">{{ status_summary }}</span>
+<span id="library-total" class="mt-lib-total" hx-swap-oob="true">{% if total %}{% blocktrans trimmed count count=total %}{{ count }} title{% plural %}{{ count }} titles{% endblocktrans %}{% endif %}</span>

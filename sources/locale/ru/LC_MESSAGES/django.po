@@ -639,6 +639,17 @@ msgstr "Фильмы"
 msgid "All statuses"
 msgstr "Все статусы"
 
+#, python-format
+msgid "%(count)s status"
+msgid_plural "%(count)s statuses"
+msgstr[0] "%(count)s статус"
+msgstr[1] "%(count)s статуса"
+msgstr[2] "%(count)s статусов"
+
+#, python-format
+msgid "%(name)s: removed from the library"
+msgstr "%(name)s: убрано из библиотеки"
+
 msgid "Recently watched"
 msgstr "Недавно просмотренные"
 

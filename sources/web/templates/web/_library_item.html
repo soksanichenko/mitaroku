@@ -1,0 +1,6 @@
+{% comment %}
+One title of the library as it is listed: a table row in the list view, else a grid
+cell holding the card. The results page and the answer to a status change use it, so
+the element a status change swaps is the same one the page was built with.
+Context: item (web.views.library.Item), view ("grid" or "list").
+{% endcomment %}{% load i18n %}{% trans 'Remove this title from your library? Your watched episodes are kept.' as remove_text %}{% if view == 'list' %}{% include 'web/_library_row.html' %}{% else %}<li class="mt-lcard-cell">{% include 'web/_library_card.html' %}</li>{% endif %}
