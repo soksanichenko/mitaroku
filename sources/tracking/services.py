@@ -112,10 +112,12 @@ def _lock_existing_entry(user, title: Title) -> LibraryEntry | None:
 def _after_watching(user, entry: LibraryEntry, title: Title) -> None:
     """Apply the status rules after viewings were added and save the entry.
 
-    A Planned or Dropped entry becomes Watching; then ``settled_status`` decides
-    between Watching and Completed.
+    A Planned entry becomes Watching: the first viewing starts the series. A
+    Dropped one stays Dropped, so the owner can record what was watched before
+    dropping it; the way back is the status menu. Then ``settled_status`` decides
+    between Watching and Completed (it leaves Planned and Dropped alone).
     """
-    if entry.status in (Status.PLANNED, Status.DROPPED):
+    if entry.status == Status.PLANNED:
         entry.status = Status.WATCHING
     state = progress(user, title)
     entry.status = settled_status(entry.status, state.watched, state.total)
@@ -301,8 +303,8 @@ def set_episode_watched(
     Both states are idempotent: an episode that already has a viewing gets none
     unless ``again`` is set, which records one more, and unwatching deletes every
     viewing of the episode. A call that adds nothing changes nothing, entry
-    included. Adding a viewing makes a missing, Planned or Dropped entry
-    Watching.
+    included. Adding a viewing makes a missing or Planned entry Watching; a
+    Dropped entry stays Dropped.
 
     Args:
         user: The viewer.

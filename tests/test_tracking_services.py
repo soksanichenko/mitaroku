@@ -61,12 +61,56 @@ def test_last_episode_of_an_ended_show_completes_it(alice):
     assert LibraryEntry.objects.for_user(alice).get().status == 'completed'
 
 
-@pytest.mark.parametrize('before', ['planned', 'dropped'])
-def test_watching_a_planned_or_dropped_title_resumes_it(alice, before):
+def test_watching_a_planned_title_resumes_it(alice):
     title, eps, _ = make_show()
-    services.set_status(alice, title, before, today=TODAY)
+    services.set_status(alice, title, 'planned', today=TODAY)
     services.set_episode_watched(alice, eps[0], True, today=TODAY)
-    assert LibraryEntry.objects.for_user(alice).get().status == 'watching'
+    assert status_of(alice) == 'watching'
+
+
+MARKERS = {
+    'episode': lambda u, t, e, x: services.set_episode_watched(
+        u, e[0], True, today=TODAY
+    ),
+    'up_to': lambda u, t, e, x: services.mark_up_to(u, e[1], today=TODAY),
+    'season': lambda u, t, e, x: services.set_season_watched(
+        u, e[0].season, True, today=TODAY
+    ),
+    'title': lambda u, t, e, x: services.set_title_watched(u, t, True, today=TODAY),
+    'next': lambda u, t, e, x: services.mark_next(u, t, today=TODAY),
+}
+
+
+@pytest.mark.parametrize('marker', MARKERS)
+def test_marking_episodes_of_a_dropped_series_keeps_it_dropped(alice, marker):
+    title, eps, extra = make_show()
+    services.set_status(alice, title, 'dropped', today=TODAY)
+    MARKERS[marker](alice, title, eps, extra)
+    assert status_of(alice) == 'dropped'
+    assert WatchEvent.objects.for_user(alice).filter(title=title).exists()
+
+
+@pytest.mark.parametrize('marker', MARKERS)
+def test_marking_episodes_of_a_planned_series_resumes_it(alice, marker):
+    title, eps, extra = make_show()
+    services.set_status(alice, title, 'planned', today=TODAY)
+    MARKERS[marker](alice, title, eps, extra)
+    assert status_of(alice) == 'watching'
+
+
+def test_watching_every_episode_of_a_dropped_series_does_not_complete_it(alice):
+    title, _, _ = make_show(dated=(-30, -23))
+    services.set_status(alice, title, 'dropped', today=TODAY)
+    services.set_title_watched(alice, title, True, today=TODAY)
+    assert status_of(alice) == 'dropped'
+
+
+def test_a_dropped_series_can_be_resumed_by_hand(alice):
+    title, eps, _ = make_show()
+    services.set_status(alice, title, 'dropped', today=TODAY)
+    services.set_episode_watched(alice, eps[0], True, today=TODAY)
+    services.set_status(alice, title, 'watching', today=TODAY)
+    assert status_of(alice) == 'watching'
 
 
 def test_removing_from_the_library_keeps_the_events(alice):

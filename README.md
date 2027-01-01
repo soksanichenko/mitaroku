@@ -132,6 +132,9 @@ switch in the header sets both at once, and Settings can split them again.
   or you uncheck an episode, so new episodes notify you again. The rule runs when you
   change your viewings and after each catalog sync of the title. Planned and Dropped
   are your own choice and are never changed by it. An import applies the same rule.
+  Checking an episode moves a Planned title to Watching, while a Dropped one stays
+  Dropped (so you can record what you watched before dropping it); bring it back from
+  the status menu.
 - The worker syncs titles that are in someone's library (watching and planned first) and
   titles never synced; a title nobody tracks is refreshed when someone opens its page.
   Translations are fetched lazily in the user's metadata language and cleaned up weekly.
