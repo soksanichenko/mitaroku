@@ -296,6 +296,25 @@ a:hover {
   padding: 24px 16px 32px;
 }
 
+/* The credit line under every page (see web/sources.html for the full credits). */
+.mt-footer {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 16px 24px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--mt-muted);
+}
+
+.mt-footer p {
+  margin: 0;
+}
+
+.mt-footer a {
+  color: inherit;
+  text-decoration: underline;
+}
+
 .mt-page-title {
   margin: 0 0 8px;
   font-size: 40px;
@@ -364,7 +383,8 @@ a:hover {
     display: none;
   }
 
-  .mt-page {
+  /* The fixed bottom navigation covers the last 88px: keep the credit clear of it. */
+  .mt-footer {
     padding-bottom: calc(88px + env(safe-area-inset-bottom));
   }
 

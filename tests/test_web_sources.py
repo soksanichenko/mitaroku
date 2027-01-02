@@ -78,3 +78,52 @@ def test_settings_links_to_the_page(client, portal_headers, alice):
 
 def test_post_is_not_allowed(client, portal_headers, alice):
     assert client.post(PAGE, **portal_headers).status_code == 405
+
+
+APP_CSS = Path(__file__).parents[1] / 'sources/web/static/web/app.css'
+FOOTER_PAGES = ('/library/', '/settings/', '/sources/')
+
+
+@pytest.mark.parametrize('path', FOOTER_PAGES)
+def test_every_page_has_the_credit_footer(client, portal_headers, alice, path):
+    html = get_page(client, portal_headers, path)
+    footer = re.search(r'<footer class="mt-footer".*?</footer>', html, re.S)
+    assert footer, path
+    for link in (
+        'https://www.themoviedb.org',
+        'https://anilist.co',
+        'https://www.tvmaze.com',
+        'href="/sources/"',
+    ):
+        assert link in footer.group(0), (path, link)
+
+
+def test_the_footer_is_translated(client, portal_headers, alice):
+    russian(alice)
+    html = get_page(client, portal_headers, '/library/')
+    footer = re.search(r'<footer class="mt-footer".*?</footer>', html, re.S).group(0)
+    assert 'Данные' in footer
+    assert 'Источники данных' in footer
+
+
+def test_the_footer_clears_the_phone_bottom_navigation():
+    css = APP_CSS.read_text()
+    phone = css[css.index('@media (max-width: 719.98px)') :]
+    phone = phone[: phone.index('\n}\n')]
+    rule = re.search(r'\.mt-footer\s*\{([^}]*)\}', phone)
+    assert rule, 'the phone rules must pad the footer'
+    assert '88px' in rule.group(1) and 'padding-bottom' in rule.group(1)
+    # The page itself no longer reserves that room, or it would be counted twice.
+    page = re.search(r'\.mt-page\s*\{([^}]*)\}', phone)
+    assert not page or '88px' not in page.group(1)
+
+
+@pytest.mark.parametrize(
+    'template', ['email_confirm', 'email_invalid', 'email_unsubscribe']
+)
+def test_the_public_email_pages_have_no_footer(template):
+    # They are opened from a mail without signing in, and /sources/ needs a login.
+    from django.template.loader import render_to_string
+
+    html = render_to_string(f'web/{template}.html', {})
+    assert 'mt-footer' not in html

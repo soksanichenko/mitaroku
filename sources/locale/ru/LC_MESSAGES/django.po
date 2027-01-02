@@ -1620,3 +1620,6 @@ msgstr "Соответствие идентификаторов между ба�
 
 msgid "Where the titles, posters and dates come from."
 msgstr "Откуда берутся названия, постеры и даты."
+
+msgid "Data from <a href=\"https://www.themoviedb.org\" rel=\"noopener\">TMDB</a>, <a href=\"https://anilist.co\" rel=\"noopener\">AniList</a> and <a href=\"https://www.tvmaze.com\" rel=\"noopener\">TVmaze</a>."
+msgstr "Данные: <a href=\"https://www.themoviedb.org\" rel=\"noopener\">TMDB</a>, <a href=\"https://anilist.co\" rel=\"noopener\">AniList</a> и <a href=\"https://www.tvmaze.com\" rel=\"noopener\">TVmaze</a>."

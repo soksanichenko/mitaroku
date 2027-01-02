@@ -320,8 +320,10 @@ def test_picker_menu_can_open_upward_above_the_bottom_nav(title, alice):
     assert '@click.outside="open = false"' in html
     assert 'bottom: calc(100% + 4px)' in css_rule('.mt-picker-menu--up')
     assert 'bottom:' in css_rule('.mt-ep-menu.mt-ep-menu--up')
+    # The room under the last content for the fixed bottom nav is reserved by the
+    # footer, which ends every page (the page itself no longer reserves it).
     assert re.search(
-        r'\.mt-page\s*{[^}]*padding-bottom:\s*calc\(88px', APP_CSS.read_text()
+        r'\.mt-footer\s*{[^}]*padding-bottom:\s*calc\(88px', APP_CSS.read_text()
     )
 
 

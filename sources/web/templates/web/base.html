@@ -21,6 +21,9 @@
   <main id="main" class="mt-page">
     {% block content %}{% endblock %}
   </main>
+  {% block footer %}<footer class="mt-footer">
+    <p>{% blocktrans %}Data from <a href="https://www.themoviedb.org" rel="noopener">TMDB</a>, <a href="https://anilist.co" rel="noopener">AniList</a> and <a href="https://www.tvmaze.com" rel="noopener">TVmaze</a>.{% endblocktrans %} <a href="{% url 'sources' %}">{% trans 'Data sources' %}</a></p>
+  </footer>{% endblock %}
   {% block bottom %}{% if user.is_authenticated %}{% include 'web/_bottom_nav.html' %}{% endif %}{% endblock %}
 </body>
 </html>
