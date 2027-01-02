@@ -2,8 +2,8 @@ Babel==2.19.0
 Django==6.1.4
 gunicorn==27.0.1
 httpx==0.29.0
-huey==3.5.5
-psycopg[binary]==3.3.10
+huey==3.6.0
+psycopg[binary]==3.3.11
 pydantic==2.14.4
 pydantic-settings==2.16.4
 PyYAML==6.0.5
