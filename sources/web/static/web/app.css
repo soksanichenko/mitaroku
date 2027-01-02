@@ -3978,6 +3978,6 @@ a:hover {
 /* Data sources page: the TMDB logo must stay smaller than the app's own mark. */
 .mt-src-logo {
   display: block;
-  height: 16px;
+  height: 10px;
   width: auto;
 }

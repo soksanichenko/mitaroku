@@ -127,3 +127,15 @@ def test_the_public_email_pages_have_no_footer(template):
 
     html = render_to_string(f'web/{template}.html', {})
     assert 'mt-footer' not in html
+
+
+def test_the_tmdb_logo_is_smaller_than_the_app_mark(client, portal_headers, alice):
+    # TMDB's terms ask for a logo less prominent than the app's own mark. The mark
+    # (見た録, 18 px type) is about 53 px wide on a phone, and the logo is 273:35.5,
+    # so at 10 px high it is 77 px wide and covers less area than the mark.
+    html = get_page(client, portal_headers)
+    attribute = int(re.search(r'<img[^>]*tmdb-logo[^>]*height="(\d+)"', html).group(1))
+    css = APP_CSS.read_text()
+    rule = re.search(r'\.mt-src-logo\s*\{([^}]*)\}', css).group(1)
+    assert f'height: {attribute}px' in rule
+    assert attribute <= 10
