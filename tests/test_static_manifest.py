@@ -12,7 +12,7 @@ MANIFEST_STORAGES = {
         'BACKEND': 'whitenoise.storage.CompressedManifestStaticFilesStorage'
     },
 }
-PAGES = ['/', '/settings/', '/settings/import/', '/settings/export/']
+PAGES = ['/', '/settings/', '/settings/import/', '/settings/export/', '/sources/']
 
 
 def test_every_static_reference_is_in_the_manifest(
