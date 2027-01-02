@@ -44,6 +44,8 @@ class ProvidersConfig(BaseModel):
             the operator. Empty sends the bare application name.
         tmdb_min_interval: Minimum seconds between TMDB requests.
         anilist_min_interval: Minimum seconds between AniList requests.
+        tvmaze_min_interval: Minimum seconds between TVmaze requests; the free
+            tier allows 20 calls per 10 seconds, and 0.6 s is about 17.
         fribb_url: Where the Fribb/anime-lists dataset is downloaded from.
     """
 
@@ -51,6 +53,7 @@ class ProvidersConfig(BaseModel):
     contact: str = ''
     tmdb_min_interval: float = 0.05
     anilist_min_interval: float = 2.0
+    tvmaze_min_interval: float = 0.6
     fribb_url: str = (
         'https://raw.githubusercontent.com/Fribb/anime-lists/master/'
         'anime-list-full.json'
