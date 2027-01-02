@@ -58,5 +58,5 @@ providers:
   contact: ''  # e-mail or URL for the User-Agent, so providers can reach you
   tmdb_min_interval: 0.05  # seconds between TMDB requests
   anilist_min_interval: 2.0  # seconds between AniList requests (its limit is 30 a minute)
-  tvmaze_min_interval: 0.6  # seconds between TVmaze requests (its free limit is 20 per 10 seconds)
+  tvmaze_min_interval: 0.8  # seconds between TVmaze requests (its free limit is 20 calls per 10 seconds)
 ...

@@ -55,8 +55,9 @@ hand work per show.
 - Rate limit: it goes through the shared `ProviderHttp`, which already spaces
   requests with a Redis slot shared by all processes, retries 429 and 5xx with
   `Retry-After`, caches responses and serves a stale copy on error. New setting
-  `providers.tvmaze_min_interval`, default 0.6 s (about 17 calls per 10 s against
-  a limit of 20). `get_tvmaze()` in `providers/clients.py`; `Clients` gets a
+  `providers.tvmaze_min_interval`, default 0.8 s. The lookup endpoint redirects, so an uncached
+  show costs three HTTP calls in two spaced requests: at most about 19 calls per
+  10 s against a limit of 20. `get_tvmaze()` in `providers/clients.py`; `Clients` gets a
   `tvmaze` field that is always present, because there is no key.
 - `catalog/sync/dates.py`: pure `merge_date(tmdb, tvmaze, stored)` and the window
   constant `WINDOW_DAYS = 14`. Per episode, with `tvmaze` the TVmaze date:
@@ -65,6 +66,10 @@ hand work per show.
   - both, and `tvmaze < tmdb` and the gap is at most 14 days: the TVmaze date;
   - otherwise the TMDB date. A later TVmaze date or a gap beyond 14 days (likely
     a mismatched season layout) is ignored.
+  - TVmaze is trusted for a season only when it numbers exactly the same episodes
+    as TMDB (added after the review: the window cannot notice a numbering offset
+    such as a double premiere counted twice on one side). Otherwise the whole
+    season keeps its TMDB dates.
 - `catalog/sync/tv.py`: after reading TMDB and before the transaction, when the
   show has an IMDb id, ask TVmaze inside `try`. `ProviderError` is logged as a
   warning and the sync goes on with TMDB dates. When TVmaze failed, a stored date

@@ -100,9 +100,11 @@ TMDB holds the linear broadcast date of a TV episode, which for a show that stre
 can be days later than the release online. For TV series the date is therefore checked
 against [TVmaze](https://www.tvmaze.com) (matched by IMDb id; no key needed, data under
 CC BY-SA): when TVmaze has an earlier date, at most two weeks before TMDB's, that date is
-stored and the season is marked `date_source = tvmaze`. Other gaps are treated as a
-different season layout and ignored. TVmaze answers at most 20 calls per 10 seconds, so
-its client keeps `providers.tvmaze_min_interval` (0.6 s) between requests. If TVmaze is
+stored and the season is marked `date_source = tvmaze`. TVmaze is used for a season only
+when it numbers exactly the same episodes as TMDB; a larger gap or a different numbering
+(a double premiere counted twice, say) is treated as a different season layout and the
+season keeps the TMDB dates. TVmaze answers at most 20 calls per 10 seconds, so
+its client keeps `providers.tvmaze_min_interval` (0.8 s) between requests. If TVmaze is
 down, the sync keeps the TMDB dates and the streaming dates it stored earlier.
 
 ```bash

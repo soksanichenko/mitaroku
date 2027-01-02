@@ -1,9 +1,9 @@
 """Choose the date to store for a TV episode from TMDB and TVmaze.
 
 TMDB carries the linear broadcast date, which for a show that reaches a
-streaming service first can be days later than the release online. TVmaze marks
-web channels separately, so its date is the streaming one. The guiding rule is
-the earliest date the episode is available online.
+streaming service first can be days later than the release online. TVmaze lists
+web channel releases under their streaming dates. The guiding rule is the
+earliest date the episode is available online.
 """
 
 from datetime import date, timedelta

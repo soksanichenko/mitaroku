@@ -93,7 +93,7 @@ def sync_tv(title: Title, clients: Clients, now: datetime) -> None:
                 _stored_streaming_dates(title, summary.number) if tvmaze_failed else {}
             )
             air_dates, from_tvmaze = _resolve_dates(
-                tmdb_season.episodes, tvmaze_dates, stored
+                summary.number, tmdb_season.episodes, tvmaze_dates, stored
             )
             dated = [d for d in air_dates.values() if d]
             season, _ = Season.objects.update_or_create(
@@ -168,13 +168,21 @@ def _stored_streaming_dates(title: Title, season_number: int) -> dict[int, date 
 
 
 def _resolve_dates(
+    season_number: int,
     episodes: list[TmdbEpisode],
     tvmaze: dict[tuple[int, int], date] | None,
     stored: dict[int, date | None],
 ) -> tuple[dict[int, date | None], bool]:
     """Pick the date to store for each episode of a season.
 
+    TVmaze is trusted for a season only when it numbers exactly the same
+    episodes as TMDB. A window on the date gap cannot notice an offset such as a
+    double premiere counted as two episodes on one side: every later episode
+    would silently take the date of its neighbour a week earlier. A season that
+    does not line up keeps its TMDB dates, which is what the catalog did before.
+
     Args:
+        season_number: The season's number.
         episodes: The season's episodes from TMDB.
         tvmaze: TVmaze dates by ``(season, number)``, or None when not available.
         stored: Streaming dates stored earlier, used only when TVmaze failed.
@@ -182,6 +190,8 @@ def _resolve_dates(
     Returns:
         The date by episode number and whether any of them came from TVmaze.
     """
+    theirs = {n for s, n in tvmaze or {} if s == season_number}
+    trusted = theirs == {episode.number for episode in episodes}
     dates: dict[int, date | None] = {}
     from_tvmaze = False
     for episode in episodes:
@@ -190,7 +200,9 @@ def _resolve_dates(
         else:
             picked, used = merge_date(
                 episode.air_date,
-                (tvmaze or {}).get((episode.season_number, episode.number)),
+                tvmaze.get((season_number, episode.number))
+                if tvmaze and trusted
+                else None,
             )
         dates[episode.number] = picked
         from_tvmaze = from_tvmaze or used

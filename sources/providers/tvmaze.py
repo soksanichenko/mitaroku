@@ -1,15 +1,17 @@
 """TVmaze client: the release date of each episode, for TV shows.
 
 TMDB holds the linear broadcast date of an episode, which for a show that
-streams first can be days later than the release online. TVmaze marks web
-channels separately and carries the streaming date, so it is used as a second
-opinion on the date (see ``catalog/sync/dates.py``). The free tier needs no key
+streams first can be days later than the release online. TVmaze lists web
+channel releases under their streaming dates, so it is used as a second opinion
+on the date (see ``catalog/sync/dates.py``); for a show that is only broadcast
+it holds the broadcast date, which changes nothing. The free tier needs no key
 and allows 20 calls per 10 seconds per IP address.
 """
 
 from datetime import date
 
-from providers.http import ProviderHttp
+import httpx
+from providers.http import ProviderError, ProviderHttp
 
 BASE = 'https://api.tvmaze.com'
 
@@ -43,17 +45,24 @@ class TvmazeClient:
         Raises:
             ProviderError: TVmaze failed and no stale copy was available.
         """
-        show = self._http.get_json(f'{BASE}/lookup/shows', params={'imdb': imdb_id})
-        if not isinstance(show, dict) or 'id' not in show:
-            return None
-        episodes = self._http.get_json(f'{BASE}/shows/{show["id"]}/episodes')
+        try:
+            show = self._http.get_json(f'{BASE}/lookup/shows', params={'imdb': imdb_id})
+            if not isinstance(show, dict) or 'id' not in show:
+                return None
+            episodes = self._http.get_json(f'{BASE}/shows/{show["id"]}/episodes')
+        except httpx.RequestError as error:
+            # ProviderHttp wraps transport errors, but not for example a redirect
+            # loop; a failing optional source must surface as a ProviderError.
+            raise ProviderError(f'tvmaze request failed: {error}') from error
         dates: dict[tuple[int, int], date] = {}
         for item in episodes if isinstance(episodes, list) else []:
-            number = item.get('number')
-            aired = _date(item.get('airdate'))
-            if number is None or aired is None:
+            if not isinstance(item, dict):
                 continue
-            dates[(item['season'], number)] = aired
+            season, number = item.get('season'), item.get('number')
+            aired = _date(item.get('airdate'))
+            if season is None or number is None or aired is None:
+                continue
+            dates[(season, number)] = aired
         return dates
 
 

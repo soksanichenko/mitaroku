@@ -10,6 +10,7 @@ from providers.tvmaze import TvmazeClient
 from redis import Redis
 
 TIMEOUT = 30.0
+TVMAZE_TIMEOUT = 10.0
 
 
 def connect_redis() -> Redis:
@@ -74,8 +75,10 @@ def get_tvmaze() -> TvmazeClient:
     redirect to the show.
     """
     config = load_settings().providers
+    # TVmaze only refines dates, so a slow answer is not worth a long wait: a short
+    # timeout and two attempts keep a hung TVmaze from stalling every TV sync.
     client = httpx.Client(
-        timeout=TIMEOUT,
+        timeout=TVMAZE_TIMEOUT,
         headers={'User-Agent': user_agent()},
         follow_redirects=True,
     )
@@ -84,5 +87,6 @@ def get_tvmaze() -> TvmazeClient:
         client=client,
         redis=connect_redis(),
         min_interval=config.tvmaze_min_interval,
+        max_attempts=2,
     )
     return TvmazeClient(http)

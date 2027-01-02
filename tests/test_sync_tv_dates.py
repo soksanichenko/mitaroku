@@ -101,6 +101,25 @@ def test_a_gap_beyond_the_window_keeps_the_tmdb_dates():
     assert title.seasons.get(number=2).date_source == 'tmdb'
 
 
+def test_an_extra_tvmaze_episode_keeps_the_tmdb_dates_for_the_whole_season():
+    # TVmaze counts a double premiere as two episodes: its numbering is shifted by
+    # one against TMDB, so a date a week earlier would be the wrong episode's.
+    title = tv_title()
+    shifted = {(2, 1): SUNDAY, (2, 2): SUNDAY}
+    shifted |= {(2, n + 1): SUNDAY + timedelta(days=7 * n - 7) for n in range(2, 4)}
+    run(title, FakeTvmaze({IMDB: shifted}))
+    assert dates(title, 2) == [SUNDAY, SUNDAY + timedelta(7), SUNDAY + timedelta(14)]
+    assert title.seasons.get(number=2).date_source == 'tmdb'
+
+
+def test_a_missing_tvmaze_episode_keeps_the_tmdb_dates_for_the_whole_season():
+    title = tv_title()
+    partial = {key: value for key, value in fridays().items() if key != (2, 3)}
+    run(title, FakeTvmaze({IMDB: partial}))
+    assert dates(title, 2)[0] == SUNDAY
+    assert title.seasons.get(number=2).date_source == 'tmdb'
+
+
 def test_a_healthy_resync_is_idempotent():
     title = tv_title()
     tvmaze = FakeTvmaze({IMDB: fridays()})
