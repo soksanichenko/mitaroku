@@ -6,9 +6,11 @@ from mitaroku.config import load_settings
 from providers.anilist import AniListClient
 from providers.http import ProviderError, ProviderHttp
 from providers.tmdb import TmdbClient
+from providers.tvmaze import TvmazeClient
 from redis import Redis
 
 TIMEOUT = 30.0
+TVMAZE_TIMEOUT = 10.0
 
 
 def connect_redis() -> Redis:
@@ -64,3 +66,27 @@ def get_anilist() -> AniListClient:
         min_interval=config.anilist_min_interval,
     )
     return AniListClient(http)
+
+
+def get_tvmaze() -> TvmazeClient:
+    """Return a TVmaze client; it needs no key.
+
+    The HTTP client follows redirects: TVmaze answers an IMDb lookup with a
+    redirect to the show.
+    """
+    config = load_settings().providers
+    # TVmaze only refines dates, so a slow answer is not worth a long wait: a short
+    # timeout and two attempts keep a hung TVmaze from stalling every TV sync.
+    client = httpx.Client(
+        timeout=TVMAZE_TIMEOUT,
+        headers={'User-Agent': user_agent()},
+        follow_redirects=True,
+    )
+    http = ProviderHttp(
+        'tvmaze',
+        client=client,
+        redis=connect_redis(),
+        min_interval=config.tvmaze_min_interval,
+        max_attempts=2,
+    )
+    return TvmazeClient(http)

@@ -238,3 +238,21 @@ class FailingProvider:
             raise ProviderError(f'{name}: the provider is down')
 
         return fail
+
+
+class FakeTvmaze:
+    """``TvmazeClient`` over a dictionary of ``imdb id -> {(season, number): date}``.
+
+    ``error`` is raised by every call when set. ``calls`` lists the asked ids.
+    """
+
+    def __init__(self, dates=None, error=None):
+        self.dates = dates or {}
+        self.error = error
+        self.calls = []
+
+    def episode_dates(self, imdb_id):
+        self.calls.append(imdb_id)
+        if self.error:
+            raise self.error
+        return self.dates.get(imdb_id)

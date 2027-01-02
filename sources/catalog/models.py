@@ -84,7 +84,9 @@ class Season(models.Model):
     ``number`` orders the seasons inside the title (it is briefly negative while
     a sync renumbers them). ``episode_source`` records where the episodes came
     from: ``tmdb`` (accepted by the guard), ``anilist`` (degraded mode: counts
-    and some dates only, no titles) or ``none``.
+    and some dates only, no titles) or ``none``. ``date_source`` says where the
+    episode dates came from: ``tmdb``, or ``tvmaze`` when at least one date is the
+    earlier streaming date from TVmaze.
     """
 
     class Kind(models.TextChoices):
@@ -99,6 +101,10 @@ class Season(models.Model):
         ANILIST = 'anilist'
         NONE = 'none'
 
+    class DateSource(models.TextChoices):
+        TMDB = 'tmdb'
+        TVMAZE = 'tvmaze'
+
     title = models.ForeignKey(Title, on_delete=models.CASCADE, related_name='seasons')
     number = models.SmallIntegerField()
     kind = models.CharField(max_length=8, choices=Kind)
@@ -110,6 +116,9 @@ class Season(models.Model):
     episode_count = models.PositiveIntegerField(null=True, blank=True)
     episode_source = models.CharField(
         max_length=8, choices=EpisodeSource, default=EpisodeSource.NONE
+    )
+    date_source = models.CharField(
+        max_length=8, choices=DateSource, default=DateSource.TMDB
     )
 
     class Meta:

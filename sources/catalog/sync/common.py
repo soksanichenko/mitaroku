@@ -18,9 +18,10 @@ from catalog.models import (
     TitleTranslation,
 )
 from providers.anilist import AniListClient
-from providers.clients import get_anilist, get_tmdb
+from providers.clients import get_anilist, get_tmdb, get_tvmaze
 from providers.http import ProviderError
 from providers.tmdb import TmdbClient, TmdbVideo
+from providers.tvmaze import TvmazeClient
 from providers.types import SearchHit
 
 logger = logging.getLogger(__name__)
@@ -44,10 +45,15 @@ TRAILER_KINDS = ('Trailer', 'Teaser', 'Clip')
 
 @dataclass
 class Clients:
-    """The provider clients a sync needs. ``tmdb`` is None without a token."""
+    """The provider clients a sync needs.
+
+    ``tmdb`` is None without a token. ``tvmaze`` is optional: without it a TV show
+    keeps the TMDB dates.
+    """
 
     tmdb: TmdbClient | None
     anilist: AniListClient
+    tvmaze: TvmazeClient | None = None
 
 
 @dataclass(frozen=True)
@@ -69,7 +75,7 @@ def default_clients() -> Clients:
     except ProviderError as error:
         logger.warning('%s', error)
         tmdb = None
-    return Clients(tmdb=tmdb, anilist=get_anilist())
+    return Clients(tmdb=tmdb, anilist=get_anilist(), tvmaze=get_tvmaze())
 
 
 def require_tmdb(clients: Clients) -> TmdbClient:

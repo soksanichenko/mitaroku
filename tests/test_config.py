@@ -71,6 +71,13 @@ def test_provider_defaults_need_no_key():
     assert providers.fribb_url.endswith('/anime-list-full.json')
 
 
+def test_tvmaze_interval_default_keeps_under_the_free_limit():
+    # The free tier allows 20 calls per 10 seconds. An uncached show costs three
+    # HTTP calls (the lookup redirects) in two spaced requests, so 0.8 s spacing
+    # is at most about 19 calls per 10 seconds.
+    assert Settings().providers.tvmaze_min_interval == 0.8
+
+
 def test_provider_token_comes_from_the_environment_and_stays_secret(monkeypatch):
     monkeypatch.setenv('MITAROKU_PROVIDERS__TMDB_TOKEN', 'tmdb-secret')
     providers = Settings().providers
