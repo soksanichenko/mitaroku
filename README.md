@@ -107,6 +107,10 @@ season keeps the TMDB dates. TVmaze answers at most 20 calls per 10 seconds, so
 its client keeps `providers.tvmaze_min_interval` (0.8 s) between requests. If TVmaze is
 down, the sync keeps the TMDB dates and the streaming dates it stored earlier.
 
+The interface credits its sources: a "Data sources" page (`/sources/`, linked from
+Settings and from the footer of every page) holds the TMDB logo and the notice TMDB's
+terms require, and names AniList, TVmaze (CC BY-SA) and the Fribb anime-lists mapping.
+
 ```bash
 .venv/bin/python sources/manage.py refresh_mapping          # load the Fribb dataset once
 .venv/bin/python sources/manage.py sync_title anilist 154587   # add and sync an anime

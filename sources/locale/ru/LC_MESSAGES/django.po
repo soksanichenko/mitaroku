@@ -1596,3 +1596,27 @@ msgstr "В этом месяце релизов нет"
 msgid "Couldn’t load the calendar"
 msgstr "Не удалось загрузить календарь"
 
+
+msgid "Data sources"
+msgstr "Источники данных"
+
+msgid "The titles, posters, episodes and dates in this app come from these services. Thank you to the people who maintain them."
+msgstr "Названия, постеры, серии и даты в этом приложении берутся из этих сервисов. Спасибо тем, кто их поддерживает."
+
+msgid "Movies, TV series, posters and episodes."
+msgstr "Фильмы, сериалы, постеры и серии."
+
+msgid "Anime franchises, the airing schedule and ratings."
+msgstr "Франшизы аниме, расписание выхода и оценки."
+
+msgid "The earlier streaming release date of TV episodes."
+msgstr "Более ранняя дата выхода серий на стриминге."
+
+msgid "TVmaze data is licensed under <a href=\"https://creativecommons.org/licenses/by-sa/4.0/\" rel=\"noopener\">CC BY-SA 4.0</a>."
+msgstr "Данные TVmaze распространяются по лицензии <a href=\"https://creativecommons.org/licenses/by-sa/4.0/\" rel=\"noopener\">CC BY-SA 4.0</a>."
+
+msgid "The mapping between the ids of anime databases."
+msgstr "Соответствие идентификаторов между базами аниме."
+
+msgid "Where the titles, posters and dates come from."
+msgstr "Откуда берутся названия, постеры и даты."

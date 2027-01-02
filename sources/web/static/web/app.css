@@ -3954,3 +3954,10 @@ a:hover {
     cursor: pointer;
   }
 }
+
+/* Data sources page: the TMDB logo must stay smaller than the app's own mark. */
+.mt-src-logo {
+  display: block;
+  height: 16px;
+  width: auto;
+}
