@@ -315,6 +315,12 @@ a:hover {
   text-decoration: underline;
 }
 
+/* One block, so a long translated label never breaks in the middle of the link. */
+.mt-footer-more a {
+  display: inline-block;
+  padding: 6px 0;
+}
+
 .mt-page-title {
   margin: 0 0 8px;
   font-size: 40px;
@@ -3973,6 +3979,10 @@ a:hover {
     text-align: left;
     cursor: pointer;
   }
+}
+
+.mt-src-mark {
+  margin: 0;
 }
 
 /* Data sources page: the TMDB logo must stay smaller than the app's own mark. */
