@@ -1,9 +1,9 @@
 """Sync a TMDB TV show with its seasons and episodes."""
 
 import logging
-from datetime import datetime
+from datetime import date, datetime
 
-from catalog.models import Season, Title
+from catalog.models import Episode, Season, Title
 from catalog.sync.common import (
     Clients,
     EpisodeRow,
@@ -18,9 +18,11 @@ from catalog.sync.common import (
     write_details,
     write_episodes,
 )
+from catalog.sync.dates import keep_earlier, merge_date
 from catalog.vocab import genres_from_tmdb
 from django.db import transaction
 from providers.http import NotFound, ProviderError
+from providers.tmdb import TmdbEpisode
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,7 @@ def sync_tv(title: Title, clients: Clients, now: datetime) -> None:
     if show is None:
         raise NotFound(f'TMDB does not know show {link.external_id}')
     seasons = tmdb.seasons(show)
+    tvmaze_dates, tvmaze_failed = _tvmaze_dates(title, show.imdb_id, clients)
     with transaction.atomic():
         title.original_title = show.original_name or show.name or title.original_title
         title.original_language = show.original_language
@@ -86,7 +89,13 @@ def sync_tv(title: Title, clients: Clients, now: datetime) -> None:
             tmdb_season = seasons.get(summary.number)
             if tmdb_season is None:
                 continue
-            dated = [e.air_date for e in tmdb_season.episodes if e.air_date]
+            stored = (
+                _stored_streaming_dates(title, summary.number) if tvmaze_failed else {}
+            )
+            air_dates, from_tvmaze = _resolve_dates(
+                tmdb_season.episodes, tvmaze_dates, stored
+            )
+            dated = [d for d in air_dates.values() if d]
             season, _ = Season.objects.update_or_create(
                 title=title,
                 number=summary.number,
@@ -100,6 +109,9 @@ def sync_tv(title: Title, clients: Clients, now: datetime) -> None:
                     'start_date': min(dated) if dated else None,
                     'episode_count': summary.episode_count,
                     'episode_source': Season.EpisodeSource.TMDB,
+                    'date_source': Season.DateSource.TVMAZE
+                    if from_tvmaze
+                    else Season.DateSource.TMDB,
                 },
             )
             write_episodes(
@@ -107,7 +119,7 @@ def sync_tv(title: Title, clients: Clients, now: datetime) -> None:
                 [
                     EpisodeRow(
                         number=episode.number,
-                        air_date=episode.air_date,
+                        air_date=air_dates[episode.number],
                         tmdb_season_number=episode.season_number,
                         tmdb_episode_number=episode.number,
                         name=episode.name,
@@ -117,3 +129,69 @@ def sync_tv(title: Title, clients: Clients, now: datetime) -> None:
                 ],
             )
         renumber_absolute(title)
+
+
+def _tvmaze_dates(
+    title: Title, imdb_id: str, clients: Clients
+) -> tuple[dict[tuple[int, int], date] | None, bool]:
+    """Ask TVmaze for the episode dates of a show; a failure never fails the sync.
+
+    Args:
+        title: The title being synced, for the log line.
+        imdb_id: The show's IMDb id; without it TVmaze is not asked.
+        clients: The provider clients.
+
+    Returns:
+        The dates (None when TVmaze is not asked or does not know the show) and
+        whether the request failed.
+    """
+    if clients.tvmaze is None or not imdb_id:
+        return None, False
+    try:
+        return clients.tvmaze.episode_dates(imdb_id), False
+    except ProviderError as error:
+        logger.warning(
+            'TVmaze failed for title %s, keeping its dates: %s', title.pk, error
+        )
+        return None, True
+
+
+def _stored_streaming_dates(title: Title, season_number: int) -> dict[int, date | None]:
+    """Return the stored dates of a season whose dates came from TVmaze."""
+    return dict(
+        Episode.objects.filter(
+            season__title=title,
+            season__number=season_number,
+            season__date_source=Season.DateSource.TVMAZE,
+        ).values_list('number', 'air_date')
+    )
+
+
+def _resolve_dates(
+    episodes: list[TmdbEpisode],
+    tvmaze: dict[tuple[int, int], date] | None,
+    stored: dict[int, date | None],
+) -> tuple[dict[int, date | None], bool]:
+    """Pick the date to store for each episode of a season.
+
+    Args:
+        episodes: The season's episodes from TMDB.
+        tvmaze: TVmaze dates by ``(season, number)``, or None when not available.
+        stored: Streaming dates stored earlier, used only when TVmaze failed.
+
+    Returns:
+        The date by episode number and whether any of them came from TVmaze.
+    """
+    dates: dict[int, date | None] = {}
+    from_tvmaze = False
+    for episode in episodes:
+        if stored:
+            picked, used = keep_earlier(episode.air_date, stored.get(episode.number))
+        else:
+            picked, used = merge_date(
+                episode.air_date,
+                (tvmaze or {}).get((episode.season_number, episode.number)),
+            )
+        dates[episode.number] = picked
+        from_tvmaze = from_tvmaze or used
+    return dates, from_tvmaze
