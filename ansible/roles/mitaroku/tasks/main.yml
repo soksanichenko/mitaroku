@@ -59,6 +59,13 @@
     restart: "{{ _mitaroku_redis_conf is changed }}"
     restart_policy: unless-stopped
     command: redis-server /usr/local/etc/redis/redis.conf
+    # The image's own user, which owns the data directory: started as root, the
+    # entrypoint would only chown /data and drop to this user itself. Redis writes
+    # only to /data (a mount), so the root filesystem can be read-only without a tmpfs.
+    user: "{{ mitaroku_redis_uid }}:{{ mitaroku_redis_uid }}"
+    cap_drop: "{{ mitaroku_cap_drop }}"
+    security_opts: "{{ mitaroku_security_opts }}"
+    read_only: true
     networks:
       - name: "{{ docker_network }}"
     volumes:
