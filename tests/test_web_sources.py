@@ -151,7 +151,8 @@ def test_a_signed_out_page_keeps_the_credits_but_not_the_dead_link():
     from django.template.loader import render_to_string
 
     footer = footer_of(render_to_string('web/base.html', {}))
-    assert 'https://www.themoviedb.org' in footer
+    # A regex on the attribute: a bare URL literal in an `in` test trips CodeQL.
+    assert re.search(r'href="https://www\.themoviedb\.org"', footer)
     assert 'href="/sources/"' not in footer
 
 
