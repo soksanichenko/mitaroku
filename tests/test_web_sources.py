@@ -139,3 +139,46 @@ def test_the_tmdb_logo_is_smaller_than_the_app_mark(client, portal_headers, alic
     rule = re.search(r'\.mt-src-logo\s*\{([^}]*)\}', css).group(1)
     assert f'height: {attribute}px' in rule
     assert attribute <= 10
+
+
+def footer_of(html):
+    return re.search(r'<footer class="mt-footer".*?</footer>', html, re.S).group(0)
+
+
+def test_a_signed_out_page_keeps_the_credits_but_not_the_dead_link():
+    # /sources/ needs a login, so the login page and a signed-out 404 must not
+    # offer a link that only bounces back to the login form.
+    from django.template.loader import render_to_string
+
+    footer = footer_of(render_to_string('web/base.html', {}))
+    # A regex on the attribute: a bare URL literal in an `in` test trips CodeQL.
+    assert re.search(r'href="https://www\.themoviedb\.org"', footer)
+    assert 'href="/sources/"' not in footer
+
+
+def test_the_sources_link_sits_in_its_own_paragraph(client, portal_headers, alice):
+    # In Russian the link is long; inside the credits sentence it broke mid-link.
+    footer = footer_of(get_page(client, portal_headers, '/library/'))
+    paragraph = re.search(r'<p class="mt-footer-more">(.*?)</p>', footer, re.S)
+    assert paragraph and 'href="/sources/"' in paragraph.group(1)
+    assert footer.count('href="/sources/"') == 1
+    rule = re.search(r'\.mt-footer-more a\s*\{([^}]*)\}', APP_CSS.read_text())
+    assert rule and 'inline-block' in rule.group(1)
+
+
+def test_the_logo_paragraph_has_no_extra_margin(client, portal_headers, alice):
+    html = get_page(client, portal_headers)
+    assert re.search(r'<p class="mt-src-mark">\s*<a[^>]*><img[^>]*tmdb-logo', html)
+    rule = re.search(r'\.mt-src-mark\s*\{([^}]*)\}', APP_CSS.read_text())
+    assert rule and 'margin: 0' in rule.group(1)
+
+
+def test_a_template_without_the_footer_has_no_bottom_navigation_either():
+    # The room for the fixed bottom navigation is reserved by the footer, so a
+    # page that drops the footer must drop the navigation too.
+    templates = Path(__file__).parents[1] / 'sources/web/templates/web'
+    empties = {'footer': '{% block footer %}{% endblock %}'}
+    for path in templates.glob('*.html'):
+        text = path.read_text()
+        if empties['footer'] in text:
+            assert '{% block bottom %}{% endblock %}' in text, path.name
